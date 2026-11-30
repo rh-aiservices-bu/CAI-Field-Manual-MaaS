@@ -1,0 +1,30 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+# Org settings apply for anything not set here.
+# AGENTS.md is read by default.
+inheritance: true
+reviews:
+  path_instructions:
+    - path: "content/maas/**"
+      instructions: >-
+        Customer-facing manual. Every command needs a
+        verify step and literal expected output. Never
+        suggest deleting a variant block; valid version
+        options are 3.4, 3.5, 3.6 and all. No customize
+        tokens. Flag invented versions or output.
+    - path: "layouts/**"
+      instructions: >-
+        Only td-variant-selector.html and visualizer.html
+        are local overrides. Other chrome changes belong
+        in CAI-Field-Manual-Shell. Flag them.
+    - path: "hugo.yaml"
+      instructions: >-
+        Shell module is pinned to a commit hash on
+        purpose. Do not suggest a branch or semver.
+    - path: "manifests/**"
+      instructions: >-
+        No real credentials, tokens or endpoints (e.g.
+        Azure OpenAI URLs). Use REPLACE_ME placeholders.
+    - path: "demo/**"
+      instructions: >-
+        No real credentials, tokens or endpoints (e.g.
+        Azure OpenAI URLs). Use REPLACE_ME placeholders.
