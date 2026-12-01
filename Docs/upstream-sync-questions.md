@@ -37,3 +37,27 @@ Recorded during the Nov 18 2026 sync that brought this repo in line with `rhoai-
 - **Source:** `/tmp/rhoai-maas-guide-src/scripts/setup-maas.sh` at `fa34c69` (1902 lines). This repo's `scripts/setup-maas.sh` at HEAD `b89f454` was byte-identical to upstream `f090e3f` (1862 lines, verified with `cmp`), so the sync is a verbatim `cp`.
 - **Net effect (+40 lines, 2 hunks):** Phase 1 leaves an existing Subscription untouched instead of re-applying the checked-in channel; Phase 3 re-annotates `authorino-authorino-authorization` with `service.beta.openshift.io/serving-cert-secret-name=authorino-server-cert` when the RHCL 1.5 Authorino operator drops it, waits up to 120s for the `authorino-server-cert` Secret, restarts the Authorino deployment, and fails with `log_error` if the Secret never appears. Fixes `AuthorinoNotReady` → API key 500s on RHCL 1.5 (RHOAIENG-103136, CONNLINK-1976).
 - **Other vendored code:** `manifests/` and `demo/` already byte-identical to upstream `fa34c69` (12 files `cmp` SAME) — not touched.
+
+# Upstream sync fa34c69 -> 11f99cf - questions & choices
+
+Recorded during the Dec 1 2026 sync that brought this repo in line with `rhoai-maas-guide` `11f99cf` (PRs #210-#214). Content only: the Hugo site, layouts and Shell module are not touched.
+
+## 1. What was ported
+
+- **Pages (hand converted to Hugo Markdown):** `disconnected.md` (multi-arch PostgreSQL digest, spelling), `installation-guide/platform-config.md` (OpenStack spelling), `installation-guide/maas-platform.md` (`--from-phase 3 --to-phase 3`), `model-deployment/verification.md` (new "Gateway hostname does not resolve to the LoadBalancer IP" troubleshooting entry), `external-models.md` and `openshift5.md` (spelling), `external-oidc.md` (manual `keycloak-db-secret` step), `quick-start.md` (`--catalog-source` and `--to-phase` rows), `changelog.md` (5 new Fixes entries, #192 link fix).
+- **Vendored code (verbatim from `11f99cf`, `cmp` SAME):** `manifests/00-disconnected/additional-images-maas.txt`, `imageset-config-maas.yaml`, `manifests/03-maas-platform/README.md`, `postgres-deployment.yaml`, `openshift-gateway-setup/README.md`, `openshift-gateway-setup/cleanup.yaml`, `manifests/09-external-oidc/keycloak/instance/kustomization.yaml`, `manifests/09-external-oidc/setup-keycloak.sh`. `keycloak-db-secret.yaml` deleted, as upstream. All 9 files were byte-identical to `fa34c69` before the copy, so no local change was overwritten.
+
+## 2. Not ported
+
+- **`AGENTS.md` / `CLAUDE.md` (#213):** upstream added them for the Antora guide. This repo has its own `AGENTS.md` for the Hugo site, so they do not apply.
+- **`README.md` flags table (#214):** our `README.md` diverges on purpose and has no flags table (same decision as sync item 1 above). The flags are documented on `quick-start.md`. The changelog entry still says "and the README" because it describes the upstream change; it is kept verbatim like the other entries.
+
+## 3. Conversion notes
+
+- `xref:10-post-upgrade-troubleshooting.adoc#issue-13[Issue 13]` -> `relref "/maas/upgrade/post-upgrade-troubleshooting#issue-13"` (anchor `{#issue-13}` exists on that page).
+- External links lose the AsciiDoc `^`; JIRA links stay absolute (sync item 4 above).
+- `NOTE:` one-liners -> `> [!NOTE]` blocks; `[source,bash]` -> `sh` fences.
+
+## 4. Local Azure endpoint fixes kept
+
+- `manifests/08-external-models/azure-openai/model/external-model-34.yaml` and `external-provider.yaml` differ from upstream because of this repo's own endpoint placeholder fixes (`a0f5c7b`, `8222212`). Upstream did not change them in #210-#214, so they were left as they are.
