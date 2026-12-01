@@ -14,6 +14,7 @@ Working list of pending work for this repo. New items go at the bottom of their 
 |---|------|--------|-------|
 | 1 | Pages: live — site created via admin API and deploys verified from `migrate-maas-guide` (2026-11-02); workflow triggers on branch pushes and `workflow_dispatch` | done | one-time admin acts: site creation + `github-pages` deployment-branch policy grant (cleanup in Later) |
 | 2 | Sync vendored guide content + code with rhoai-maas-guide f090e3f (6 upstream commits, 2026-11-04) | done | content page openshift5 + 11 verbatim code files |
+| 3 | Sync guide content + vendored code with rhoai-maas-guide 11f99cf (#210-#214, 2026-12-01) | done | 9 pages + 8 verbatim code files + 1 deletion; see `Docs/upstream-sync-questions.md` |
 
 ## Later
 
@@ -36,7 +37,7 @@ Working list of pending work for this repo. New items go at the bottom of their 
 | 16 | Prereq OpenShift floor inconsistent: 4.19+ vs 4.20+ | pending | `content/maas/_index.md:19,46` says `4.19+`, `content/maas/disconnected.md:18` says `4.20+` — 4.20.32 istiod change explained inline but _index prereq should note it; fix: add "(4.20+ for disconnected)" to _index:19 |
 | 17 | GA placeholder ships to production | pending | `hugo.yaml:46` `ID: G-XXXXXXXXXX` renders as `googletagmanager.com/gtag/js?id=G-XXXXXXXXXX` in `public/`; fix: gate GA partial on real ID or remove block until ID exists |
 | 18 | Placeholder `...` in troubleshooting error message | pending | `content/maas/upgrade/post-upgrade-troubleshooting.md:749` shows `oc apply -f manifests/05-maas-models/.../maas-model.yaml` as the failing example (quoted error output, not copy-paste); cosmetic — fix: use `simulator/maas/maas-model.yaml` or `⟨model⟩` |
-| 19 | Plaintext demo secrets committed | pending | `manifests/07-observability/redis/redis-secret.yaml`, `minio-secret.yaml`, `09-external-oidc/keycloak/instance/keycloak-db-secret.yaml` (`keycloak/keycloak`) are `kind: Secret` with plaintext `stringData`; by design for demos; fix: add "demo-only" header comment |
+| 19 | Plaintext demo secrets committed | pending | `manifests/07-observability/redis/redis-secret.yaml`, `minio-secret.yaml`, `09-external-oidc/keycloak/instance/keycloak-db-secret.yaml` (`keycloak/keycloak`) are `kind: Secret` with plaintext `stringData`; by design for demos; fix: add "demo-only" header comment; Keycloak part fixed by the 11f99cf sync (secret file removed, `setup-keycloak.sh` creates it with a random password) |
 
 ## Done
 
