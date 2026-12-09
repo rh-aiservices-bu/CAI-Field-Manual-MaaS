@@ -87,8 +87,8 @@ params:
 module:
   imports:
     - path: github.com/rh-aiservices-bu/CAI-Field-Manual-Shell
-      # Pinned to Shell commit 7170d4f230c2 on main; bump by editing this hash.
-      version: 7170d4f230c2
+      # Pinned to Shell commit ee1659ad7615 on main; bump by editing this hash.
+      version: ee1659ad7615
   hugoVersion:
     extended: true
     min: 0.168.0
