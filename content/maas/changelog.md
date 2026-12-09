@@ -8,6 +8,12 @@ Changes to the Red Hat OpenShift AI Models as a Service companion guide since th
 
 Each entry links to its pull request for full details.
 
+## December 2026
+
+### Fixes
+
+- **RHOAI 3.6 Support** - The 3.5 DataScienceCluster manifest sets `trainingoperator: Managed`, which the 3.6 validating webhook rejects, and since `oc apply` is atomic that rejection also stopped `aigateway.modelsAsAService` from being set, so MaaS was never enabled. `setup-maas.sh` now gates on 3.6 and applies a new `datasciencecluster-36.yaml` with `trainingoperator: Removed`, reports the AITenant that 3.6 creates in the `ai-tenants` namespace, and `cleanup-maas.sh` removes the 3.6 tenant resources so a second run on the same cluster cannot adopt a half deleted tenant. The upgrade page also said the old and the new DSC field both coexist through 3.6, which is wrong: a CEL rule only tolerates `kserve.modelsAsService` if it was already `Managed`, and DSC `v3` drops the field. Verified 15/15 end to end on RHOAI 3.6.0 GA. ([#5](https://github.com/rh-aiservices-bu/CAI-Field-Manual-MaaS/pull/5))
+
 ## November 2026
 
 ### New Pages
