@@ -427,6 +427,28 @@ if should_run 7 && [ "$KEEP_OPERATORS" = false ]; then
         done
     fi
 
+    # RHOAI 3.6 renamed the tenant CRs: the Tenant above becomes an AITenant in the
+    # ai-tenants namespace, plus a MaaSTenantConfig in models-as-a-service and a
+    # cluster-scoped Config. Same finalizer story, so delete them the same way.
+    # Left behind, they make the next install adopt a half-deleted tenant and pass.
+    if oc get crd aitenants.maas.opendatahub.io &>/dev/null; then
+        for aitenant in $(oc get aitenants.maas.opendatahub.io -n ai-tenants --no-headers -o custom-columns='NAME:.metadata.name' 2>/dev/null || true); do
+            log_info "  Deleting aitenant/$aitenant in ai-tenants..."
+            run_cmd oc delete aitenants.maas.opendatahub.io "$aitenant" -n ai-tenants --ignore-not-found --timeout=30s 2>/dev/null || \
+                run_cmd oc patch aitenants.maas.opendatahub.io "$aitenant" -n ai-tenants --type=merge -p '{"metadata":{"finalizers":[]}}' 2>/dev/null || true
+        done
+    fi
+    if oc get crd maastenantconfigs.maas.opendatahub.io &>/dev/null; then
+        for mtc in $(oc get maastenantconfigs.maas.opendatahub.io -n models-as-a-service --no-headers -o custom-columns='NAME:.metadata.name' 2>/dev/null || true); do
+            log_info "  Deleting maastenantconfig/$mtc in models-as-a-service..."
+            run_cmd oc delete maastenantconfigs.maas.opendatahub.io "$mtc" -n models-as-a-service --ignore-not-found --timeout=30s 2>/dev/null || \
+                run_cmd oc patch maastenantconfigs.maas.opendatahub.io "$mtc" -n models-as-a-service --type=merge -p '{"metadata":{"finalizers":[]}}' 2>/dev/null || true
+        done
+    fi
+    # Cluster-scoped Config CR. The operator recreates it while aigateway is Managed,
+    # so this only sticks because Phase 4 already removed the DataScienceCluster.
+    delete_if_exists configs.maas.opendatahub.io default ""
+
     # RHCL / Kuadrant operator (subscription is in openshift-operators, shared namespace).
     # OLM creates dependency Subscriptions (authorino, limitador, dns) alongside
     # rhcl-operator - delete those too, or OLM reinstalls the CSVs we remove below.
@@ -486,6 +508,14 @@ if should_run 7 && [ "$KEEP_OPERATORS" = false ]; then
         done
     fi
     delete_namespace "models-as-a-service"
+    # ai-tenants (3.6) can hold AITenant CRs with the same stuck finalizer
+    if oc get namespace ai-tenants &>/dev/null 2>&1; then
+        for aitenant in $(oc get aitenants.maas.opendatahub.io -n ai-tenants --no-headers -o custom-columns='NAME:.metadata.name' 2>/dev/null || true); do
+            log_info "  Removing finalizer from stuck aitenant/$aitenant..."
+            run_cmd oc patch aitenants.maas.opendatahub.io "$aitenant" -n ai-tenants --type=merge -p '{"metadata":{"finalizers":[]}}' 2>/dev/null || true
+        done
+    fi
+    delete_namespace "ai-tenants"
 
     log_info "Operator cleanup complete"
 elif should_run 7 && [ "$KEEP_OPERATORS" = true ]; then

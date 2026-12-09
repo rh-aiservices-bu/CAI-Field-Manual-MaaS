@@ -18,7 +18,7 @@ The 3.5 release introduces several structural changes to the Models as a Service
 
 | Area | Change |
 | --- | --- |
-| **DSC field** | `kserve.modelsAsService` is frozen (CEL: `self == oldSelf`). New path is `aigateway.modelsAsAService`. Both coexist through 3.6. |
+| **DSC field** | `kserve.modelsAsService` is frozen (CEL: `self == oldSelf`). New path is `aigateway.modelsAsAService`. On 3.6 the old field is not a second way in any more: the CEL rule only tolerates `Managed` if it was already `Managed`, so setting it fails with `modelsAsService is deprecated; cannot re-enable once Removed`. DSC `v3`, the 3.6 storage version, drops the field from the schema. |
 | **maas-api namespace** | Moves from `redhat-ods-applications` to `redhat-ai-gateway-infra`. The controller auto-copies the `maas-db-config` secret with FQDN conversion. |
 | **DSC status condition** | `ModelsAsServiceReady` (3.4) becomes `ModelsAsAServiceReady` (3.5). The old condition is removed after upgrade. |
 | **New component** | MCP Lifecycle Operator is added to the DSC. It watches all ConfigMaps and Secrets cluster-wide. |

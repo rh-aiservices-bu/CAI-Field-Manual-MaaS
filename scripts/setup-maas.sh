@@ -90,13 +90,13 @@ while [[ $# -gt 0 ]]; do
             cat <<'EOF'
 Usage: setup-maas.sh [OPTIONS]
 
-End-to-end MaaS deployment on RHOAI 3.4/3.5. Runs all phases from operator
+End-to-end MaaS deployment on RHOAI 3.4/3.5/3.6. Runs all phases from operator
 installation through model deployment and verification. Each phase is
 idempotent  - re-running skips what's already done.
 
 Options:
   --model <name>       Model: simulator, granite-tiny-gpu, gemma, gpt-oss-20b, qwen3-06b, auto (default: auto)
-  --rhoai-version <v>  RHOAI version: 3.4 or 3.5 (default: 3.5). Auto-detects if already installed.
+  --rhoai-version <v>  RHOAI version: 3.4, 3.5 or 3.6 (default: 3.6). Auto-detects if already installed.
   --catalog-source <s> CatalogSource to prefer for operator Subscriptions (default: auto-detect
                        whichever catalog actually publishes each package, preferring redhat-operators)
   --from-phase <N>     Start from phase N (0-8, default: 0)
@@ -249,7 +249,8 @@ EOF
 # one asked for (stable-3.x still resolving to 3.4.x, for example), and the DSC
 # field layout differs between 3.4 (kserve.modelsAsService) and 3.5
 # (aigateway.modelsAsAService). Trusting the request instead of the CSV produces
-# a DataScienceCluster the operator silently ignores.
+# a DataScienceCluster the operator silently ignores on 3.5, and one the API
+# server rejects outright on 3.6.
 refresh_rhoai_version() {
     local installed
     # Only trust a Succeeded CSV, and take the highest one. Mid-upgrade the
@@ -263,18 +264,22 @@ refresh_rhoai_version() {
 
     log_warn "RHOAI ${installed} is installed, but this run assumed ${RHOAI_MAJOR_MINOR}"
     log_warn "  The channel in use does not publish ${RHOAI_MAJOR_MINOR} in this catalog."
-    log_warn "  Switching to the ${installed} code path (DSC fields differ between 3.4 and 3.5)."
+    log_warn "  Switching to the ${installed} code path (DSC fields differ between 3.4, 3.5 and 3.6)."
     RHOAI_MAJOR_MINOR="$installed"
     IS_35_PLUS=false
     if printf '%s\n' "3.5" "$RHOAI_MAJOR_MINOR" | sort -V | head -1 | grep -qx "3.5"; then
         IS_35_PLUS=true
+    fi
+    IS_36_PLUS=false
+    if printf '%s\n' "3.6" "$RHOAI_MAJOR_MINOR" | sort -V | head -1 | grep -qx "3.6"; then
+        IS_36_PLUS=true
     fi
     if [ "$IS_35_PLUS" = true ]; then
         MAAS_API_NS="$GATEWAY_INFRA_NS"
     else
         MAAS_API_NS="$NAMESPACE"
     fi
-    log_info "  RHOAI version:      ${RHOAI_MAJOR_MINOR} (3.5+: ${IS_35_PLUS})"
+    log_info "  RHOAI version:      ${RHOAI_MAJOR_MINOR} (3.5+: ${IS_35_PLUS}, 3.6+: ${IS_36_PLUS})"
     log_info "  maas-api namespace: ${MAAS_API_NS}"
 }
 
@@ -437,7 +442,7 @@ if [ -n "$RHOAI_INSTALLED_VERSION" ]; then
 elif [ -n "$RHOAI_TARGET_VERSION" ]; then
     RHOAI_MAJOR_MINOR="$RHOAI_TARGET_VERSION"
 else
-    RHOAI_MAJOR_MINOR="3.5"
+    RHOAI_MAJOR_MINOR="3.6"
 fi
 
 # Derive namespace layout based on RHOAI version
@@ -445,6 +450,15 @@ GATEWAY_INFRA_NS=redhat-ai-gateway-infra
 IS_35_PLUS=false
 if printf '%s\n' "3.5" "$RHOAI_MAJOR_MINOR" | sort -V | head -1 | grep -qx "3.5"; then
     IS_35_PLUS=true
+fi
+# 3.6 keeps the 3.5 namespace layout and the same aigateway.modelsAsAService
+# field, so it rides the IS_35_PLUS paths. It needs its own DSC manifest for one
+# reason: the 3.6 validating webhook rejects trainingoperator (obsolete, Trainer
+# v2 replaces it), and the apply is atomic, so a rejection also stops
+# aigateway.modelsAsAService from being set and MaaS is never enabled.
+IS_36_PLUS=false
+if printf '%s\n' "3.6" "$RHOAI_MAJOR_MINOR" | sort -V | head -1 | grep -qx "3.6"; then
+    IS_36_PLUS=true
 fi
 if [ "$IS_35_PLUS" = true ]; then
     MAAS_API_NS="$GATEWAY_INFRA_NS"
@@ -489,13 +503,20 @@ echo "$METALLB_CSVS" | grep "metallb-operator" >/dev/null 2>&1 && HAS_METALLB=tr
 
 echo ""
 log_info "Detected state:"
-log_info "  RHOAI version:      ${RHOAI_MAJOR_MINOR} (3.5+: ${IS_35_PLUS})"
+log_info "  RHOAI version:      ${RHOAI_MAJOR_MINOR} (3.5+: ${IS_35_PLUS}, 3.6+: ${IS_36_PLUS})"
 log_info "  maas-api namespace: ${MAAS_API_NS}"
 log_info "  RHOAI operator:     $([ "$HAS_RHOAI_CSV" = true ] && echo "installed" || echo "not found")"
 log_info "  RHCL operator:      $([ "$HAS_RHCL_CSV" = true ] && echo "installed" || echo "not found")"
 log_info "  cert-manager op:    $([ "$HAS_CERTMGR_CSV" = true ] && echo "installed" || echo "not found")"
 log_info "  LWS operator:       $([ "$HAS_LWS_CSV" = true ] && echo "installed" || echo "not found")"
-log_info "  Kuadrant CR:        $([ "$HAS_KUADRANT" = true ] && echo "ready" || echo "not found")"
+if [ "$HAS_KUADRANT" = true ]; then
+    KUADRANT_COND=$(oc get kuadrant kuadrant -n kuadrant-system \
+        -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}' 2>/dev/null || echo "")
+    [ "$KUADRANT_COND" = "True" ] && KUADRANT_STATE="Ready" || KUADRANT_STATE="exists, not Ready"
+else
+    KUADRANT_STATE="not found"
+fi
+log_info "  Kuadrant CR:        ${KUADRANT_STATE}"
 log_info "  User Workload Mon:  $([ "$HAS_UWM" = true ] && echo "enabled" || echo "not enabled")"
 log_info "  GatewayClass:       $([ "$HAS_GATEWAY_CLASS" = true ] && echo "exists" || echo "not found")"
 log_info "  Gateway:            $([ "$HAS_GATEWAY" = true ] && echo "exists" || echo "not found")"
@@ -1155,8 +1176,11 @@ if should_run 4; then
     else
         log_step "Applying DSC and DSCI..."
         run_cmd oc apply -f "$MANIFESTS_DIR/04-rhoai-config/dscinitialization.yaml"
-        if [ "$IS_35_PLUS" = true ]; then
-            log_info "Using RHOAI 3.5+ DSC (aigateway.modelsAsAService)"
+        if [ "$IS_36_PLUS" = true ]; then
+            log_info "Using RHOAI 3.6+ DSC (aigateway.modelsAsAService, trainingoperator Removed)"
+            run_cmd oc apply -f "$MANIFESTS_DIR/04-rhoai-config/datasciencecluster-36.yaml"
+        elif [ "$IS_35_PLUS" = true ]; then
+            log_info "Using RHOAI 3.5 DSC (aigateway.modelsAsAService)"
             run_cmd oc apply -f "$MANIFESTS_DIR/04-rhoai-config/datasciencecluster.yaml"
         else
             log_info "Using RHOAI 3.4 DSC (kserve.modelsAsService)"
@@ -1243,6 +1267,35 @@ if should_run 4; then
                 log_info "MaaS Config CR: exists"
             else
                 log_warn "MaaS Config CR not found yet"
+            fi
+            # 3.6 provisions an AITenant alongside the Config CR. The Config CR
+            # can exist while the AITenant is still blocked - Ready=False with
+            # GatewayCheckFailed when the Gateway is missing, or
+            # TenantConfigNotReady for the first minute after bootstrap - so wait
+            # a bit and then report. This is where tenant problems surface.
+            if oc get crd aitenants.maas.opendatahub.io &>/dev/null; then
+                AITENANT=$(oc get aitenants.maas.opendatahub.io -A \
+                    -o jsonpath='{.items[0].metadata.namespace}/{.items[0].metadata.name}' 2>/dev/null || true)
+                if [ -n "${AITENANT:-}" ] && [ "$AITENANT" != "/" ]; then
+                    AITENANT_NS="${AITENANT%%/*}"
+                    AITENANT_NAME="${AITENANT##*/}"
+                    AIT_READY=""
+                    AIT_WAIT=0
+                    while [ $AIT_WAIT -lt 120 ]; do
+                        AIT_READY=$(oc get aitenants.maas.opendatahub.io "$AITENANT_NAME" -n "$AITENANT_NS" \
+                            -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}' 2>/dev/null || echo "")
+                        [ "$AIT_READY" = "True" ] && break
+                        sleep 10
+                        AIT_WAIT=$((AIT_WAIT + 10))
+                    done
+                    if [ "$AIT_READY" = "True" ]; then
+                        log_info "AITenant ${AITENANT}: Ready"
+                    else
+                        AIT_REASON=$(oc get aitenants.maas.opendatahub.io "$AITENANT_NAME" -n "$AITENANT_NS" \
+                            -o jsonpath='{.status.conditions[?(@.type=="Ready")].reason}' 2>/dev/null || echo "")
+                        log_warn "AITenant ${AITENANT}: Ready=${AIT_READY:-unknown} ${AIT_REASON}"
+                    fi
+                fi
             fi
         else
             TENANT_READY=$(oc get tenant default-tenant -n models-as-a-service \
