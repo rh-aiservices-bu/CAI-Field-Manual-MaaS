@@ -26,7 +26,7 @@ The MaaS platform requires a PostgreSQL database before the RHOAI operator can f
 2. **PostgreSQL secrets** - `postgres-creds` (DB credentials) and `maas-db-config` (connection URL consumed by maas-api).
 
 > [!TIP]
-> If you prefer the fully automated path, see [Automated Setup]({{< relref "/maas/quick-start" >}}). To run only this phase automatically: `./scripts/setup-maas.sh --from-phase 3`
+> If you prefer the fully automated path, see [Automated Setup]({{< relref "/maas/quick-start" >}}). To run only this phase automatically: `./scripts/setup-maas.sh --from-phase 3 --to-phase 3`
 
 ## Manual setup
 

@@ -18,6 +18,16 @@ Each entry links to its pull request for full details.
 
 ### Fixes
 
+- **Single-Phase Runs and Missing Flags** - Phase 3 said `--from-phase 3` runs only that phase, but `--to-phase` defaults to 8, so it ran all the later phases too. It now uses `--from-phase 3 --to-phase 3`. The `--to-phase` and `--catalog-source` flags are now documented in Automated Setup and the README. ([#214](https://github.com/rh-aiservices-bu/rhoai-maas-guide/pull/214))
+
+- **Keycloak DB Password Out of Git** - The Keycloak PostgreSQL password was committed as `keycloak`. `setup-keycloak.sh` now creates `keycloak-db-secret` with a random password, only if it does not exist yet, and the External OIDC page has the manual `oc create secret` step. ([#214](https://github.com/rh-aiservices-bu/rhoai-maas-guide/pull/214))
+
+- **Multi-arch PostgreSQL Image** - The PostgreSQL image was pinned to an amd64-only digest, so the guide could not run on ARM64 clusters. Now pinned to the multi-arch manifest list digest of the same image (amd64, arm64, s390x, ppc64le), and the disconnected mirror lists are updated too. ([#212](https://github.com/rh-aiservices-bu/rhoai-maas-guide/pull/212))
+
+- **OpenShift Gateway Setup README** - The optional bare-metal gateway setup README pointed at `manifests/04-maas-platform`, a directory that does not exist since the renumbering, listed the wrong envsubst placeholders, and never exported `MAAS_HOSTNAME` before rendering `route.yaml.tmpl`, so following it produced a Route with an empty host. The `03-maas-platform` README also linked to a dead docs page. ([#211](https://github.com/rh-aiservices-bu/rhoai-maas-guide/pull/211))
+
+- **Gateway Hostname DNS Troubleshooting** - New entry in the verification page for `maas.<cluster-domain>` not resolving to the gateway LoadBalancer IP, common on clusters with private or CI managed DNS. Explains why TLS SNI needs the hostname, documents the `curl --resolve` and `/etc/hosts` workarounds, the stale `dnsrecord` variant ([RHOAIENG-93962](https://redhat.atlassian.net/browse/RHOAIENG-93962)) and the upstream `ocproute` mode API Keys 503 ([RHOAIENG-97516](https://redhat.atlassian.net/browse/RHOAIENG-97516)). ([#211](https://github.com/rh-aiservices-bu/rhoai-maas-guide/pull/211))
+
 - **Authorino Serving-Cert Annotation on RHCL 1.5** - `setup-maas.sh` Phase 3 now checks that the `authorino-authorino-authorization` Service still has its serving-cert annotation, re-applies it if the RHCL 1.5 Authorino operator dropped it, waits for the `authorino-server-cert` Secret and restarts Authorino. Phase 1 also no longer re-applies the checked-in Subscription over an operator that is already installed, so an RHCL on `stable-1.5` is not moved back to `stable`. ([#205](https://github.com/rh-aiservices-bu/rhoai-maas-guide/pull/205))
 
 - **Operator Catalog and Channel Resolution** - `setup-maas.sh` now looks up which CatalogSource actually publishes each operator and which channels it offers, instead of assuming `redhat-operators` and a fixed channel. It prefers a catalog that carries the channel the manifest asks for, so a snapshot catalog cannot silently move you to an untested release, and `redhat-operators` wins ties. Adds `--catalog-source` to prefer a specific catalog, warning and falling back when that catalog does not carry the package, and `--to-phase` to stop after a given phase. Also skips creating a duplicate Subscription when an operator is already installed from another namespace, leaves an already-resolved Subscription untouched, and waits for the CSV where the operator really lives. ([#203](https://github.com/rh-aiservices-bu/rhoai-maas-guide/pull/203))
@@ -34,7 +44,7 @@ Each entry links to its pull request for full details.
 
 ### New Pages
 
-- **MaaS:PAL Automated Verification** - A new section to explain the MaaS:PAL community plugin to help with MaaS configuration verification ([#192](https://github.com/rh-aiservices-bu/rhoai-maas-guide/pull/170))
+- **MaaS:PAL Automated Verification** - A new section to explain the MaaS:PAL community plugin to help with MaaS configuration verification ([#192](https://github.com/rh-aiservices-bu/rhoai-maas-guide/pull/192))
 
 ### Features
 
