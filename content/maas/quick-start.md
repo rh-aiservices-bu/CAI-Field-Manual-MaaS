@@ -35,7 +35,7 @@ This runs Phases 0-6 automatically. The script detects what's already installed 
 | Option | Description | Default |
 | --- | --- | --- |
 | `--model <name>` | Model to deploy: `simulator` (CPU), `granite-tiny-gpu` (small GPU), `gemma` (mid GPU), `gpt-oss-20b` (large GPU), `qwen3-06b` (real CPU, no GPU), `auto` (auto-detect by GPU VRAM) | `auto` |
-| `--rhoai-version <v>` | RHOAI version: `3.4` or `3.5`. Auto-detects if already installed. | `3.5` |
+| `--rhoai-version <v>` | RHOAI version: `3.4`, `3.5` or `3.6`. Auto-detects if already installed. | `3.6` |
 | `--catalog-source <s>` | CatalogSource to prefer for operator Subscriptions. Falls back to auto-detect if that catalog does not carry the package. | auto-detect, `redhat-operators` wins ties |
 | `--from-phase <N>` | Start from phase N (0-8), skipping earlier phases | `0` |
 | `--to-phase <N>` | Stop after phase N (0-8). Use with `--from-phase` to run a single phase. | `8` |
@@ -53,7 +53,7 @@ This runs Phases 0-6 automatically. The script detects what's already installed 
 | 1 | Operators - `oc apply -k manifests/01-prerequisites/operators/`, wait for CSVs | 2-5 min |
 | 2 | Platform - Kuadrant, UWM, GatewayClass, envsubst Gateway | 2-5 min |
 | 3 | MaaS Platform - PostgreSQL secrets/deployment | 2-3 min |
-| 4 | RHOAI - DSC with modelsAsService: Managed, Dashboard flags, wait for maas-api | 3-5 min |
+| 4 | RHOAI - DSC with MaaS Managed (`aigateway.modelsAsAService` on 3.5+, `kserve.modelsAsService` on 3.4), Dashboard flags, wait for maas-api | 3-5 min |
 | 5 | Model - auto-detect GPU, apply Kustomize, wait for Ready | 0.5-15 min |
 | 6 | Verify - 6-phase E2E (API, auth, rate limits, cleanup) | 3-5 min |
 | 7 | Observability - COO subscription + Gateway TelemetryPolicy | 2-3 min |
@@ -137,12 +137,12 @@ These wrap individual phases for standalone use:
 
 ## State Detection
 
-Phase 0 inspects the cluster and reports what's already installed. The script uses this to skip completed phases:
+Phase 0 inspects the cluster and reports what's already installed. The script uses this to skip work it does not need to redo. The skips are per step, not per phase: the phase still runs and re-checks everything else.
 
 * Operators installed? Skip Phase 1.
 * Kuadrant + UWM + Gateway ready? Skip Phase 2.
-* PostgreSQL running? Skip Phase 3.
-* DSC with modelsAsService: Managed + maas-api running? Skip Phase 4.
+* PostgreSQL already deployed? Phase 3 skips the PostgreSQL deployment, not the Gateway and Authorino TLS checks.
+* DSC already has MaaS Managed (`aigateway.modelsAsAService` on 3.5+, `kserve.modelsAsService` on 3.4)? Phase 4 skips the DSC and dashboard applies, and waits for the maas-api rollout only if Phase 0 did not find the deployment.
 * Models deployed in llm namespace? Skip Phase 5.
 
 Override with `--from-phase N` to force re-running from a specific phase.

@@ -1,6 +1,6 @@
 ---
 title: CAI Field Manual for MaaS
-description: Deploy RHOAI 3.4/3.5 Models-as-a-Service on OpenShift 4.19+ — Kustomize manifests with status gates and a single automation script.
+description: Deploy RHOAI 3.4/3.5/3.6 Models-as-a-Service on OpenShift 4.19+ — Kustomize manifests with status gates and a single automation script.
 linkTitle: MaaS (Models-as-a-Service)
 icon: fa-solid fa-book-open
 sidebar_root_for: self
@@ -10,7 +10,7 @@ cascade:
   footer_style: slim
 ---
 
-Guide to deploy Red Hat OpenShift AI 3.4 / 3.5 Models as a Service on OpenShift.
+Guide to deploy Red Hat OpenShift AI 3.4 / 3.5 / 3.6 Models as a Service on OpenShift.
 
 * Kustomize manifests with status gates between every phase
 * Single automation script for end-to-end deployment
