@@ -137,12 +137,12 @@ These wrap individual phases for standalone use:
 
 ## State Detection
 
-Phase 0 inspects the cluster and reports what's already installed. The script uses this to skip completed phases:
+Phase 0 inspects the cluster and reports what's already installed. The script uses this to skip work it does not need to redo. The skips are per step, not per phase: the phase still runs and re-checks everything else.
 
 * Operators installed? Skip Phase 1.
 * Kuadrant + UWM + Gateway ready? Skip Phase 2.
 * PostgreSQL running? Skip Phase 3.
-* DSC with MaaS Managed (`aigateway.modelsAsAService` on 3.5+, `kserve.modelsAsService` on 3.4) + maas-api running? Skip Phase 4.
+* DSC already has MaaS Managed (`aigateway.modelsAsAService` on 3.5+, `kserve.modelsAsService` on 3.4)? Phase 4 skips the DSC and dashboard applies, then still waits for maas-api.
 * Models deployed in llm namespace? Skip Phase 5.
 
 Override with `--from-phase N` to force re-running from a specific phase.

@@ -1273,28 +1273,46 @@ if should_run 4; then
             # GatewayCheckFailed when the Gateway is missing, or
             # TenantConfigNotReady for the first minute after bootstrap - so wait
             # a bit and then report. This is where tenant problems surface.
+            #
+            # Check the DEFAULT tenant by name, aitenant/models-as-a-service in
+            # ai-tenants, the same object the docs and the OIDC patch use. Extra
+            # tenants are a supported setup (see reference/multi-tenancy), and a
+            # bare .items[0] would then report an unrelated tenant as Ready while
+            # the default one is blocked. Fall back to the first listed tenant only
+            # when that name is absent, so an unusual layout still gets a report.
             if oc get crd aitenants.maas.opendatahub.io &>/dev/null; then
-                AITENANT=$(oc get aitenants.maas.opendatahub.io -A \
-                    -o jsonpath='{.items[0].metadata.namespace}/{.items[0].metadata.name}' 2>/dev/null || true)
-                if [ -n "${AITENANT:-}" ] && [ "$AITENANT" != "/" ]; then
-                    AITENANT_NS="${AITENANT%%/*}"
-                    AITENANT_NAME="${AITENANT##*/}"
-                    AIT_READY=""
-                    AIT_WAIT=0
-                    while [ $AIT_WAIT -lt 120 ]; do
-                        AIT_READY=$(oc get aitenants.maas.opendatahub.io "$AITENANT_NAME" -n "$AITENANT_NS" \
+                AIT_NS=""; AIT_NAME=""; AIT_READY=""
+                AIT_WAIT=0
+                while [ $AIT_WAIT -lt 120 ]; do
+                    if oc get aitenants.maas.opendatahub.io models-as-a-service -n ai-tenants &>/dev/null; then
+                        AIT_NS="ai-tenants"
+                        AIT_NAME="models-as-a-service"
+                    else
+                        AIT_NS=$(oc get aitenants.maas.opendatahub.io -A \
+                            -o jsonpath='{.items[0].metadata.namespace}' 2>/dev/null || echo "")
+                        AIT_NAME=$(oc get aitenants.maas.opendatahub.io -A \
+                            -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || echo "")
+                    fi
+                    if [ -n "$AIT_NAME" ]; then
+                        AIT_READY=$(oc get aitenants.maas.opendatahub.io "$AIT_NAME" -n "$AIT_NS" \
                             -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}' 2>/dev/null || echo "")
                         [ "$AIT_READY" = "True" ] && break
-                        sleep 10
-                        AIT_WAIT=$((AIT_WAIT + 10))
-                    done
-                    if [ "$AIT_READY" = "True" ]; then
-                        log_info "AITenant ${AITENANT}: Ready"
-                    else
-                        AIT_REASON=$(oc get aitenants.maas.opendatahub.io "$AITENANT_NAME" -n "$AITENANT_NS" \
-                            -o jsonpath='{.status.conditions[?(@.type=="Ready")].reason}' 2>/dev/null || echo "")
-                        log_warn "AITenant ${AITENANT}: Ready=${AIT_READY:-unknown} ${AIT_REASON}"
+                    elif [ "$IS_36_PLUS" = false ]; then
+                        # 3.5 ships the CRD but does not create an AITenant, so there
+                        # is nothing to wait for and nothing to warn about.
+                        break
                     fi
+                    sleep 10
+                    AIT_WAIT=$((AIT_WAIT + 10))
+                done
+                if [ "$AIT_READY" = "True" ]; then
+                    log_info "AITenant ${AIT_NS}/${AIT_NAME}: Ready"
+                elif [ -n "$AIT_NAME" ]; then
+                    AIT_REASON=$(oc get aitenants.maas.opendatahub.io "$AIT_NAME" -n "$AIT_NS" \
+                        -o jsonpath='{.status.conditions[?(@.type=="Ready")].reason}' 2>/dev/null || echo "")
+                    log_warn "AITenant ${AIT_NS}/${AIT_NAME}: Ready=${AIT_READY:-unknown} ${AIT_REASON}"
+                elif [ "$IS_36_PLUS" = true ]; then
+                    log_warn "No AITenant found after ${AIT_WAIT}s - the operator may still be creating it"
                 fi
             fi
         else
