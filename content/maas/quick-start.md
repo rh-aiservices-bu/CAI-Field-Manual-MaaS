@@ -141,8 +141,8 @@ Phase 0 inspects the cluster and reports what's already installed. The script us
 
 * Operators installed? Skip Phase 1.
 * Kuadrant + UWM + Gateway ready? Skip Phase 2.
-* PostgreSQL running? Skip Phase 3.
-* DSC already has MaaS Managed (`aigateway.modelsAsAService` on 3.5+, `kserve.modelsAsService` on 3.4)? Phase 4 skips the DSC and dashboard applies, then still waits for maas-api.
+* PostgreSQL already deployed? Phase 3 skips the PostgreSQL deployment, not the Gateway and Authorino TLS checks.
+* DSC already has MaaS Managed (`aigateway.modelsAsAService` on 3.5+, `kserve.modelsAsService` on 3.4)? Phase 4 skips the DSC and dashboard applies, and waits for the maas-api rollout only if Phase 0 did not find the deployment.
 * Models deployed in llm namespace? Skip Phase 5.
 
 Override with `--from-phase N` to force re-running from a specific phase.

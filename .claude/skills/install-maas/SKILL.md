@@ -114,8 +114,8 @@ Phase 0 inspects the cluster and reports what's installed. The script uses this 
 
 - Operators installed? Skip Phase 1.
 - Kuadrant + UWM + Gateway ready? Skip Phase 2.
-- PostgreSQL already deployed? Phase 3 skips only the PostgreSQL deployment. It still checks the secrets, creates the Gateway if Phase 2 did not, and checks Authorino TLS.
-- DSC already has MaaS Managed (`aigateway.modelsAsAService` on 3.5+, `kserve.modelsAsService` on 3.4)? Phase 4 skips the DSC, DSCI, HardwareProfile and dashboard applies. maas-api is not part of that decision, and Phase 4 still waits for maas-api and checks the tenant afterwards.
+- PostgreSQL already deployed? Phase 3 skips only the PostgreSQL deployment. It still creates the Gateway if Phase 2 did not, and checks Authorino TLS. The secret step keys off `postgres-creds` alone: when that secret is there, `maas-db-config` is left alone too, and on 3.5+ the operator is the one that copies it into `redhat-ai-gateway-infra`.
+- DSC already has MaaS Managed (`aigateway.modelsAsAService` on 3.5+, `kserve.modelsAsService` on 3.4)? Phase 4 skips the DSC, DSCI, HardwareProfile and dashboard applies. maas-api is not part of that decision. Phase 4 then waits for the maas-api rollout only when Phase 0 did not find the deployment, and checks the tenant either way.
 - Models deployed in llm namespace? Skip Phase 5.
 
 Override with `--from-phase N` to force re-running from a specific phase.

@@ -431,17 +431,23 @@ if should_run 7 && [ "$KEEP_OPERATORS" = false ]; then
     # ai-tenants namespace, plus a MaaSTenantConfig in models-as-a-service and a
     # cluster-scoped Config. Same finalizer story, so delete them the same way.
     # Left behind, they make the next install adopt a half-deleted tenant and pass.
+    # Measured on a live 3.6.0 GA cluster: the aitenant-cleanup finalizer took 26.8s
+    # to run, so the 30s used for the 3.4 Tenant above is too tight here. A timeout
+    # would drop through to the finalizer strip and orphan the tenant's children.
     if oc get crd aitenants.maas.opendatahub.io &>/dev/null; then
         for aitenant in $(oc get aitenants.maas.opendatahub.io -n ai-tenants --no-headers -o custom-columns='NAME:.metadata.name' 2>/dev/null || true); do
             log_info "  Deleting aitenant/$aitenant in ai-tenants..."
-            run_cmd oc delete aitenants.maas.opendatahub.io "$aitenant" -n ai-tenants --ignore-not-found --timeout=30s 2>/dev/null || \
+            run_cmd oc delete aitenants.maas.opendatahub.io "$aitenant" -n ai-tenants --ignore-not-found --timeout=120s 2>/dev/null || \
                 run_cmd oc patch aitenants.maas.opendatahub.io "$aitenant" -n ai-tenants --type=merge -p '{"metadata":{"finalizers":[]}}' 2>/dev/null || true
         done
     fi
+    # Usually already gone: deleting the AITenant cascades to its MaaSTenantConfig,
+    # and to the tenant-scoped MaaSSubscription and MaaSAuthPolicy resources. This
+    # loop is for a partial cleanup, where it still carries two finalizers.
     if oc get crd maastenantconfigs.maas.opendatahub.io &>/dev/null; then
         for mtc in $(oc get maastenantconfigs.maas.opendatahub.io -n models-as-a-service --no-headers -o custom-columns='NAME:.metadata.name' 2>/dev/null || true); do
             log_info "  Deleting maastenantconfig/$mtc in models-as-a-service..."
-            run_cmd oc delete maastenantconfigs.maas.opendatahub.io "$mtc" -n models-as-a-service --ignore-not-found --timeout=30s 2>/dev/null || \
+            run_cmd oc delete maastenantconfigs.maas.opendatahub.io "$mtc" -n models-as-a-service --ignore-not-found --timeout=120s 2>/dev/null || \
                 run_cmd oc patch maastenantconfigs.maas.opendatahub.io "$mtc" -n models-as-a-service --type=merge -p '{"metadata":{"finalizers":[]}}' 2>/dev/null || true
         done
     fi
