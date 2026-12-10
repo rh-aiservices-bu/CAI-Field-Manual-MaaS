@@ -467,7 +467,7 @@ The default `tokenRateLimits` in a MaaSSubscription is 1000 tokens per hour. Thi
 
 The 429s come from Kuadrant's `TokenRateLimitPolicy`, not from the model itself. Every 429 response has a tiny 18-byte body and 15-30ms latency - far too fast to be an actual LLM response.
 
-This affects both Red Hat OpenShift AI 3.4 and 3.5.
+This affects Red Hat OpenShift AI 3.4, 3.5 and 3.6.
 
 ### Symptoms
 

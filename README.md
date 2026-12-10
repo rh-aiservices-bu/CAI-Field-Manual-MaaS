@@ -3,7 +3,7 @@ Rendered site: https://rh-aiservices-bu.github.io/CAI-Field-Manual-MaaS/
 # CAI Field Manual for MaaS
 
 The CAI Field Manual for MaaS is a field manual for deploying Red Hat OpenShift
-AI 3.4/3.5 Models-as-a-Service on OpenShift: phase-by-phase installation,
+AI 3.4/3.5/3.6 Models-as-a-Service on OpenShift: phase-by-phase installation,
 model deployment with governance, verification, upgrades, and reference
 material. Every command is followed by a verify step with literal expected
 output, and known issues are documented where the reader hits them. Version
