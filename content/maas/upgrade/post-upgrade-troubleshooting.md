@@ -23,7 +23,7 @@ The 3.5 release introduces several structural changes to the Models as a Service
 | **DSC status condition** | `ModelsAsServiceReady` (3.4) becomes `ModelsAsAServiceReady` (3.5). The old condition is removed after upgrade. |
 | **New component** | MCP Lifecycle Operator is added to the DSC. It watches all ConfigMaps and Secrets cluster-wide. |
 | **New CRDs** | `aitenants.maas.opendatahub.io`, `configs.maas.opendatahub.io`, `maastenantconfigs.maas.opendatahub.io`. |
-| **ExternalModel API** | Moves from `maas.opendatahub.io/v1alpha1` to `inference.opendatahub.io/v1alpha1` as `ExternalProvider`. Old resources are not auto-migrated. |
+| **ExternalModel API** | Moves from `maas.opendatahub.io/v1alpha1` to `inference.opendatahub.io/v1alpha1` as `ExternalProvider`. Old resources are copied automatically, but not when the secret name has dots ([Issue 2](#issue-2)). |
 | **OdhDashboardConfig** | The `maasAuthPolicies` flag is removed. The 3.5 webhook rejects it if present. |
 | **Tenant CR** | `Tenant` is deprecated. Replaced by `MaasTenantConfig`. Legacy values are preserved during AITenant bootstrap. |
 | **DSC component rename** | `llamastackoperator` is renamed to `ogx`. If upgrading from 3.4, update the DSC spec or the Playground section will not appear. |
@@ -35,6 +35,8 @@ The 3.5 release introduces several structural changes to the Models as a Service
 The MCP Lifecycle Operator is new in 3.5. It watches all ConfigMaps and Secrets cluster-wide using full structured informers, loading complete object data into the operator's in-memory cache. On clusters with many namespaces and secrets, memory consumption grows proportionally and exceeds the default limit, causing the operator pod to enter CrashLoopBackOff with OOMKilled.
 
 This blocks the DataScienceCluster from reaching `Ready` state, which breaks all downstream features: Model Catalog, Models as a Service, API Keys.
+
+Fixed in RHOAI 3.5.1. The workaround below is only needed on 3.5.0.
 
 ### Symptoms
 
@@ -76,7 +78,8 @@ oc wait datasciencecluster default-dsc --for=condition=Ready --timeout=300s
 
 ## Issue 2: ExternalModel Migration - Secret Names with Dots {#issue-2}
 
-**Jira:** [RHOAIENG-89784](https://redhat.atlassian.net/browse/RHOAIENG-89784)
+**Jira:** [RHOAIENG-89784](https://redhat.atlassian.net/browse/RHOAIENG-89784), split into [RHOAIENG-91822](https://redhat.atlassian.net/browse/RHOAIENG-91822) (dotted secret names) and [RHOAIENG-89628](https://redhat.atlassian.net/browse/RHOAIENG-89628) (legacy ExternalModel left behind after migration)  
+**Status:** Closed - both fixed in RHOAI 3.5.1
 
 In 3.5, the ExternalModel API moved from `maas.opendatahub.io/v1alpha1` to `inference.opendatahub.io/v1alpha1` as `ExternalProvider`. The new CRD introduces a stricter validation regex on `spec.auth.secretRef.name`:
 
@@ -86,7 +89,9 @@ In 3.5, the ExternalModel API moved from `maas.opendatahub.io/v1alpha1` to `infe
 
 Dots in secret names (which are valid Kubernetes names) now fail this validation. If you have an ExternalModel referencing a secret like `glm5.1-w8a8-key`, the migration to ExternalProvider will fail silently.
 
-Additionally, old ExternalModel resources under `maas.opendatahub.io` are **not auto-migrated** to the new `inference.opendatahub.io` ExternalProvider CRD. You need to recreate them manually.
+Additionally, the 3.5 upgrade copies old ExternalModel resources under `maas.opendatahub.io` to the new `inference.opendatahub.io` CRDs automatically, but the copy fails silently when the secret name has dots, and on 3.5.0 the old ExternalModel is not removed, so both controllers keep reconciling it and create duplicate HTTPRoutes.
+
+Fixed in RHOAI 3.5.1. The workaround below is only needed on 3.5.0.
 
 ### Symptoms
 
@@ -143,7 +148,7 @@ oc delete externalmodel.maas.opendatahub.io <name> -n <model-ns>
 oc get externalprovider -n <model-ns>
 ```
 
-For ExternalModels without dots in the secret name, the same manual recreation is still needed - just skip the secret rename step.
+For ExternalModels without dots in the secret name, 3.5.0 already creates the new resources but leaves the old ExternalModel in place. Upgrade to RHOAI 3.5.1, which removes it. If you cannot upgrade, you can use the same manual recreation - skip the secret rename step, and before step 4 check that the new resources have no `ownerReferences` pointing at the old ExternalModel, or deleting it also deletes them.
 
 ## Issue 3: MaaS Gateway Namespace Label {#issue-3}
 
@@ -268,7 +273,7 @@ You should see HTTP 200 with the correct `externalUrl` in the response.
 ## Issue 5: Payload-Processing OOMKill {#issue-5}
 
 **Jira:** [RHOAIENG-88898](https://redhat.atlassian.net/browse/RHOAIENG-88898)  
-**Target fix:** RHOAI 3.5.1
+**Target fix:** RHOAI 3.5.1 (shipped)
 
 The payload-processing pods in `openshift-ingress` have a hardcoded memory limit of 256Mi. Under load or with large payloads, they get OOMKilled. Manual `oc set resources` patches are reverted within seconds by the maas-controller SSA reconciliation loop.
 
@@ -437,11 +442,11 @@ oc wait --for=condition=Available --timeout=120s \
 
 **Jira:** [OSSM-15498](https://redhat.atlassian.net/browse/OSSM-15498)  
 **Priority:** Blocker  
-**Status:** In progress
+**Status:** Closed - fixed in OSSM 3.4.3 / 3.3.8 / 3.2.10 / 3.1.13
 
-When two or more ext_proc filters are chained on the same Envoy listener, body data can be corrupted or truncated. The upstream fix landed in Envoy 1.37.1+, but has not been backported to the 1.36.x or 1.35.x branches used by OSSM 3.x.
+When two or more ext_proc filters are chained on the same Envoy listener, body data can be corrupted or truncated. The upstream fix landed in Envoy 1.37.1+ and was backported to OSSM 3.4.3, 3.3.8, 3.2.10 and 3.1.13 (released October 2026).
 
-The AI Gateway data plane requires chained ext_proc stages (pre-processing + main processing via Praxis). Until this is fixed, model-level subscription enforcement through the data plane may be bypassed.
+The AI Gateway data plane requires chained ext_proc stages (pre-processing + main processing via Praxis). On OSSM builds older than those patch releases, model-level subscription enforcement through the data plane may be bypassed.
 
 ### Diagnosis
 
@@ -453,11 +458,11 @@ GATEWAY_POD=$(oc get pods -n openshift-ingress \
 oc exec "$GATEWAY_POD" -n openshift-ingress -c istio-proxy -- envoy --version
 ```
 
-If the version is below 1.37.1, the fix is not available.
+An Envoy version below 1.37.1 does not mean the fix is missing: OSSM 3.3.8, 3.2.10 and 3.1.13 carry it as a backport on Envoy 1.36.x, 1.35.x and 1.34.x. Check the OSSM build instead (for the OpenShift-managed Gateway API it comes with the OpenShift z-stream). On older builds, updating OSSM (or OpenShift to a build shipping one of the listed patch releases) picks up the patched Envoy.
 
 ### Status
 
-No workaround exists. This is being tracked as a blocker for RHOAI 3.5 Z-stream and 3.6 GA. The fix depends on an OSSM update that includes the upstream Envoy patch.
+Fixed by an OSSM update: 3.4.3, 3.3.8, 3.2.10 and 3.1.13 (October 2026). Upgrade Service Mesh (or OpenShift to a build shipping these) to pick up the Envoy patch. On older OSSM versions there is no workaround, and model-level subscription enforcement through the data plane may be bypassed.
 
 ## Issue 9: Token Rate Limiting (429 Too Many Requests) {#issue-9}
 
@@ -529,6 +534,8 @@ oc get tokenratelimitpolicy -A -o yaml | grep -A5 "limit:"
 After upgrading to 3.5 and enabling the `ogx` component in the DSC, the AI Playground may show two provider endpoints for the same model. The MaaS-routed endpoint (`maas-vllm-inference-1/publishers/...`) works, but the default endpoint (`vllm-inference-2/...`) talks directly to the KServe pod and bypasses MaaS auth - failing with connection errors or model-not-found errors depending on timing.
 
 The root cause is a leftover `LlamaStackDistribution` CR in the model namespace. Deleting it removes the duplicate provider.
+
+RHOAI 3.6 prevents this state in the deployment UI: you can no longer select both publish to MaaS and add as AI asset for the same deployment. Leftover CRs from a 3.4/3.5 upgrade must still be removed manually.
 
 ### Symptoms
 
@@ -651,7 +658,7 @@ You should see scrape jobs listed (e.g., `serviceMonitor/redhat-ods-monitoring/l
 ## Issue 12: HTTPRoute Rule Name Collision (Multi-Model Gateway) {#issue-12}
 
 **Jira:** [RHOAIENG-93709](https://redhat.atlassian.net/browse/RHOAIENG-93709)  
-**Status:** New
+**Status:** Closed - data plane fix in OSSM 3.3.8 (OpenShift 4.22.z), opt-in escape hatch in RHOAI 3.5.3
 
 In Red Hat OpenShift AI 3.5, the `v3-5-0-kserve-config-llm-router-route` LLMInferenceServiceConfig preset introduces 12 hardcoded `HTTPRoute.spec.rules[].name` entries (e.g., `chat-completions`, `completions`, `models`). When multiple LLMInferenceServices are attached to the same MaaS Gateway, Istio merges all their HTTPRoutes into a single Virtual Host. Because the rule names are identical across services, Envoy treats them as duplicates - one service's Endpoint Picker (EPP) configuration overwrites the other's, causing all traffic to be routed to a single EPP regardless of which model was requested.
 
@@ -685,7 +692,9 @@ If the second command returns results, you have duplicate rule names causing rou
 
 ### Workaround
 
-No workaround exists. The upstream fix is tracked in [istio#61601](https://github.com/istio/istio/pull/61601), which resolves InferencePool endpoint pickers per backendRef instead of per rule name. The LLMInferenceService routing may also add suffixes to sectionNames to avoid collisions at the HTTPRoute level.
+The fix is in the data plane, upstream in Istio ([istio#61601](https://github.com/istio/istio/pull/61601), merged), which resolves InferencePool endpoint pickers per backendRef instead of per rule name. OpenShift picks it up through OSSM 3.3.8, which so far ships only in the OpenShift 4.22.z builds that include [RHSA-2026:95347](https://access.redhat.com/errata/RHSA-2026:95347) (November 2026). Earlier 4.22 builds ship OSSM 3.3.7 or older, the 4.20 and 4.21 backports are still pending, and OpenShift 5.0 builds with OSSM 3.4.3 do not include it. OSSM 3.3.7 and 3.3.8 both report Istio 1.28.10, so check the OpenShift build, not the Istio version. Upgrading RHOAI alone does not fix it.
+
+On RHOAI 3.5.3 and later there is also an escape hatch that works without the OSSM update: set `serving.kserve.io/route-rule-naming: unique` under `spec.annotations` of the LLMInferenceService to generate unique rule names per service, or under `spec.annotations` of the LLMInferenceServiceConfig to share it across services. It must be in `spec.annotations`, not `metadata.annotations`, so `oc annotate` does not work. Cluster-wide, set `"routeRuleNaming": "unique"` under the `ingress` key of the `inferenceservice-config` ConfigMap; on RHOAI the operator owns that ConfigMap, so mark it unmanaged first. This only affects controller-managed routes (`route.http.spec` or `route.http: {}`); routes referenced through `spec.router.route.http.refs` keep their names as-is. Policies that target a rule by `sectionName` must be updated to the new rule names; the MaaS policies target the Gateway or the whole HTTPRoute and are not affected.
 
 ## Issue 13: Stale DNSRecord After Gateway Service Type Change {#issue-13}
 
@@ -795,10 +804,10 @@ When you hit problems after upgrading from 3.4 to 3.5, check in this order:
 | 6 | HTTP 500/503 under load? | Set AUTH_SERVICE_TIMEOUT to 10s ([Issue 7](#issue-7)) |
 | 7 | HTTP 429 Too Many Requests? | Increase tokenRateLimits in MaaSSubscription ([Issue 9](#issue-9)) |
 | 8 | RHCL 1.4.x installed? (`oc get csv -n openshift-operators \| grep rhcl`) | Apply WasmPlugin + 2Gi gateway memory fix ([Issue 6](#issue-6)) |
-| 9 | ext_proc filter_chain_not_found errors in gateway logs? | No workaround yet, track OSSM update ([Issue 8](#issue-8)) |
+| 9 | ext_proc filter_chain_not_found errors in gateway logs? | Update OSSM / Service Mesh to the listed patch releases ([Issue 8](#issue-8)) |
 | 10 | Playground shows two endpoints for same model? | Delete LlamaStackDistribution ([Issue 10](#issue-10)) |
 | 11 | Cluster behind HTTP proxy and observability metrics show 0? (`oc get proxy/cluster -o jsonpath='{.spec.httpProxy}'`) | Override proxy env vars via OpenTelemetryCollector CR ([Issue 11](#issue-11)) |
-| 12 | Multiple models on same gateway and traffic goes to wrong model? | No workaround yet, track RHOAIENG-93709 ([Issue 12](#issue-12)) |
+| 12 | Multiple models on same gateway and traffic goes to wrong model? | Update OpenShift to a 4.22.z with OSSM 3.3.8, or on RHOAI 3.5.3+ set the route-rule-naming annotation under `spec.annotations` ([Issue 12](#issue-12)) |
 | 13 | Changed gateway from LoadBalancer to ClusterIP and DNS broken? (`oc get dnsrecord -n openshift-ingress`) | Delete stale dnsrecord ([Issue 13](#issue-13)) |
 | 14 | `maas-api` never appears / `MaaSModelRef` CRD missing, but `modelsAsAService: Managed`? (`oc get datasciencecluster default-dsc -o jsonpath='{.spec.components.llamastackoperator}'`) | Set `llamastackoperator` to `Removed` ([Issue 14](#issue-14)) |
 
@@ -819,4 +828,4 @@ When you hit problems after upgrading from 3.4 to 3.5, check in this order:
 - [RHOAIENG-93709 - HTTPRoute rule name collision in multi-model gateway](https://redhat.atlassian.net/browse/RHOAIENG-93709)
 - [RHOAIENG-93962 - Stale DNSRecord after gateway service type change](https://redhat.atlassian.net/browse/RHOAIENG-93962)
 - Issue 14 (LlamaStackOperator/OGX conflict) - no Jira ticket filed yet; reproduced live and documented in this guide
-- [RHOAIENG-80360 - Gateway route hijacking security fix](https://redhat.atlassian.net/browse/RHOAIENG-80360)
+- [RHOAIENG-80360 - Gateway route hijacking known issue and hardening](https://redhat.atlassian.net/browse/RHOAIENG-80360)
