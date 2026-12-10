@@ -357,7 +357,7 @@ wait_gateway
 It has priority `5`, lower than free (`10`) and premium (`20`), so an API key created without an explicit subscription never lands on it. The existing `qwen3-06b-access` MaaSAuthPolicy already allows `system:authenticated`, so no new auth policy is needed.
 
 > [!WARNING]
-> On this cluster, adding a third subscription to the model made blocked requests on `qwen3-06b-premium` and `qwen3-06b-free` take 60 seconds and come back with an empty body. It is not caused by the guardrails. Read [Issue 3](#issue-3-blocked-requests-take-60-seconds-and-come-back-empty) before you add subscriptions in production.
+> On this cluster, adding a third subscription to the model made blocked requests on `qwen3-06b-premium` and `qwen3-06b-free` take 60 seconds and come back with an empty body. It is not caused by the guardrails ([RHAI-151227](https://redhat.atlassian.net/browse/RHAI-151227)). Read [Issue 3](#issue-3-blocked-requests-take-60-seconds-and-come-back-empty) before you add subscriptions in production.
 
 Create a key on the guarded subscription and send the injection with both keys:
 
@@ -614,7 +614,7 @@ oc get tokenratelimitpolicy -n llm maas-trlp-qwen3-06b -o jsonpath='{.spec.limit
 
 #### Workaround
 
-None found. Clients see the rejection, only late and without the reason. If one subscription must answer fast, give it the limit that sorts last. Use `/v1/chat/completions` instead of `/v1/messages`.
+None found, tracked in [RHAI-151227](https://redhat.atlassian.net/browse/RHAI-151227). Clients see the rejection, only late and without the reason. If one subscription must answer fast, give it the limit that sorts last. Use `/v1/chat/completions` instead of `/v1/messages`.
 
 ### Issue 4: The first request after the NeMo pod starts fails with 500
 
