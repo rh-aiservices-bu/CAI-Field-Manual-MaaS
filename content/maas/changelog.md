@@ -10,6 +10,10 @@ Each entry links to its pull request for full details.
 
 ## December 2026
 
+### New Pages
+
+- **Upgrade 3.5 to 3.6** - The upgrade section now covers two paths, so it is called just **Upgrade**. Two new pages walk the 3.5 to 3.6 hop, written from a live 3.5.4 to 3.6.0 run on a single-node cluster: the DataScienceCluster `v2` to `v3` conversion and the component tree it reorganises, the one blocker every upgrade hits (the pipelines module is renamed from `datasciencepipelines` to `aipipelines` and the leftovers from 3.5 are never adopted, so the DSC never reaches Ready again until you clear them, [RHAI-135889](https://issues.redhat.com/browse/RHAI-135889)), the TrainingOperator that is silently disabled but keeps its pod running, `dashboardConfig.connectionTest` pruned by the 3.6 schema ([RHAI-150878](https://issues.redhat.com/browse/RHAI-150878)), the unowned `openshift-ingress` payload-processing objects that make a reinstall of a different version fail, and the tenant finalizers that wedge if you delete the DSC first. Models as a Service itself is not disturbed by the upgrade: verified 15/15 plus real inference before and after. The installer also pinned the RHOAI subscription channel only for 3.4, so asking for 3.5 on a cluster whose catalog heads `stable-3.x` at 3.6 silently installed 3.6 instead; it now pins `stable-<version>` when a catalog publishes it and falls back cleanly when none does. ([#10](https://github.com/rh-aiservices-bu/CAI-Field-Manual-MaaS/pull/10))
+
 ### Fixes
 
 - **Envoy Backport Caveat and Gate Fix** - Issue 8 on the post-upgrade troubleshooting page now says that one related ext_proc fix (envoy#45355) could not be backported to Envoy 1.36 or older, so only OSSM 3.4 and later carry the complete set; its impact on MaaS was not tested. The publication gate in AGENTS.md now checks the hugo exit code, so a failed build no longer looks clean. ([#11](https://github.com/rh-aiservices-bu/CAI-Field-Manual-MaaS/pull/11))

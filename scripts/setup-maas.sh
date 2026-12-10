@@ -561,16 +561,33 @@ if should_run 1; then
         log_info "All four required operators already installed, skipping"
     else
         RESTORE_SUB=false
-        if [ "$IS_35_PLUS" = false ] && [ "$HAS_RHOAI_CSV" != true ]; then
-            sed -i.bak 's/channel: stable-3.x/channel: stable-3.4/' \
-                "$MANIFESTS_DIR/01-prerequisites/operators/rhoai-operator/subscription.yaml"
-            log_info "Patched RHOAI subscription to channel: stable-3.4"
-            RESTORE_SUB=true
-            # Restore the checked-in manifest even if the script aborts mid-phase
-            # (e.g. a CSV wait exits 1) - otherwise the repo is left dirty.
-            trap '[ -f "$MANIFESTS_DIR/01-prerequisites/operators/rhoai-operator/subscription.yaml.bak" ] && \
-                mv "$MANIFESTS_DIR/01-prerequisites/operators/rhoai-operator/subscription.yaml.bak" \
-                   "$MANIFESTS_DIR/01-prerequisites/operators/rhoai-operator/subscription.yaml"' EXIT
+        RHOAI_PIN_CHANNEL=""
+        # The checked-in Subscription floats on stable-3.x, and that channel
+        # heads a different release in every catalog: 3.5.5 in redhat-operators
+        # and 3.6.0 in the RHOAI nightly fragment, today. Asking for a version
+        # has to pin the channel, or OLM installs whatever stable-3.x happens to
+        # head here and refresh_rhoai_version has to rewrite the whole code path
+        # afterwards. Resolve the pin against what this cluster really
+        # publishes, so a cluster without that channel keeps the old floating
+        # behaviour instead of failing on a channel OLM cannot find.
+        if [ "$HAS_RHOAI_CSV" != true ]; then
+            WANT_CHANNEL="stable-${RHOAI_MAJOR_MINOR}"
+            if RHOAI_RESOLVED=$(resolve_pkg_source_channel "rhods-operator" "$WANT_CHANNEL") && \
+               [ "${RHOAI_RESOLVED##* }" = "$WANT_CHANNEL" ]; then
+                RHOAI_PIN_CHANNEL="$WANT_CHANNEL"
+                sed -i.bak "s/channel: stable-3.x/channel: ${RHOAI_PIN_CHANNEL}/" \
+                    "$MANIFESTS_DIR/01-prerequisites/operators/rhoai-operator/subscription.yaml"
+                log_info "Pinned RHOAI subscription to channel: ${RHOAI_PIN_CHANNEL} (${RHOAI_RESOLVED%% *})"
+                RESTORE_SUB=true
+                # Restore the checked-in manifest even if the script aborts mid-phase
+                # (e.g. a CSV wait exits 1) - otherwise the repo is left dirty.
+                trap '[ -f "$MANIFESTS_DIR/01-prerequisites/operators/rhoai-operator/subscription.yaml.bak" ] && \
+                    mv "$MANIFESTS_DIR/01-prerequisites/operators/rhoai-operator/subscription.yaml.bak" \
+                       "$MANIFESTS_DIR/01-prerequisites/operators/rhoai-operator/subscription.yaml"' EXIT
+            else
+                log_warn "  No catalog on this cluster publishes ${WANT_CHANNEL}"
+                log_warn "  Leaving channel: stable-3.x - OLM installs whatever that channel heads here"
+            fi
         fi
 
         log_info "Applying operator subscriptions..."
@@ -718,9 +735,14 @@ for item in data.get('items',[]):
         if [ "${RESTORE_SUB:-false}" = true ]; then
             mv "$MANIFESTS_DIR/01-prerequisites/operators/rhoai-operator/subscription.yaml.bak" \
                "$MANIFESTS_DIR/01-prerequisites/operators/rhoai-operator/subscription.yaml"
-            run_cmd oc patch sub rhods-operator -n redhat-ods-operator \
-                --type merge -p '{"spec":{"channel":"stable-3.x"}}'
-            log_info "Restored RHOAI subscription to channel: stable-3.x"
+            # Only the checked-in manifest goes back to stable-3.x. The live
+            # Subscription stays pinned: floating it back while
+            # installPlanApproval is Automatic makes OLM upgrade off the version
+            # that was just asked for, within seconds. That is how a
+            # --rhoai-version 3.4 run used to end up running 3.5.
+            log_info "Checked-in manifest restored to stable-3.x"
+            log_info "  Cluster Subscription stays on ${RHOAI_PIN_CHANNEL:-stable-3.x}, so OLM does not move off ${RHOAI_MAJOR_MINOR}"
+            log_info "  To take later releases: oc patch sub rhods-operator -n redhat-ods-operator --type merge -p '{\"spec\":{\"channel\":\"stable-3.x\"}}'"
         fi
     fi
 fi

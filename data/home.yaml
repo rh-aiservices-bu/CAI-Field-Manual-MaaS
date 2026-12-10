@@ -31,7 +31,7 @@ cards:
       desc: Phases 5–6 — deploy MaaS models with governance, then run the end-to-end verification suite.
       icon: fa-solid fa-rocket
       url: maas/model-deployment/
-    - title: Upgrade 3.4 → 3.5
+    - title: Upgrade
       desc: Platform upgrade steps and post-upgrade troubleshooting — status conditions, new CRDs, and the issues that break upgrades.
       icon: fa-solid fa-arrow-up-right-dots
       url: maas/upgrade/
