@@ -78,7 +78,8 @@ oc wait datasciencecluster default-dsc --for=condition=Ready --timeout=300s
 
 ## Issue 2: ExternalModel Migration - Secret Names with Dots {#issue-2}
 
-**Jira:** [RHOAIENG-89784](https://redhat.atlassian.net/browse/RHOAIENG-89784)
+**Jira:** [RHOAIENG-89784](https://redhat.atlassian.net/browse/RHOAIENG-89784), split into [RHOAIENG-91822](https://redhat.atlassian.net/browse/RHOAIENG-91822) (dotted secret names) and [RHOAIENG-89628](https://redhat.atlassian.net/browse/RHOAIENG-89628) (legacy ExternalModel left behind after migration)  
+**Status:** Closed - both fixed in RHOAI 3.5.1
 
 In 3.5, the ExternalModel API moved from `maas.opendatahub.io/v1alpha1` to `inference.opendatahub.io/v1alpha1` as `ExternalProvider`. The new CRD introduces a stricter validation regex on `spec.auth.secretRef.name`:
 
@@ -89,6 +90,8 @@ In 3.5, the ExternalModel API moved from `maas.opendatahub.io/v1alpha1` to `infe
 Dots in secret names (which are valid Kubernetes names) now fail this validation. If you have an ExternalModel referencing a secret like `glm5.1-w8a8-key`, the migration to ExternalProvider will fail silently.
 
 Additionally, old ExternalModel resources under `maas.opendatahub.io` are **not auto-migrated** to the new `inference.opendatahub.io` ExternalProvider CRD. You need to recreate them manually.
+
+Fixed in RHOAI 3.5.1. The workaround below is only needed on 3.5.0.
 
 ### Symptoms
 
@@ -825,4 +828,4 @@ When you hit problems after upgrading from 3.4 to 3.5, check in this order:
 - [RHOAIENG-93709 - HTTPRoute rule name collision in multi-model gateway](https://redhat.atlassian.net/browse/RHOAIENG-93709)
 - [RHOAIENG-93962 - Stale DNSRecord after gateway service type change](https://redhat.atlassian.net/browse/RHOAIENG-93962)
 - Issue 14 (LlamaStackOperator/OGX conflict) - no Jira ticket filed yet; reproduced live and documented in this guide
-- [RHOAIENG-80360 - Gateway route hijacking security fix](https://redhat.atlassian.net/browse/RHOAIENG-80360)
+- [RHOAIENG-80360 - Gateway route hijacking known issue and hardening](https://redhat.atlassian.net/browse/RHOAIENG-80360)
