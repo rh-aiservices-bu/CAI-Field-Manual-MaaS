@@ -250,7 +250,7 @@ curl -sk "https://${MAAS_HOST}/v1/chat/completions" \
 
 ## Step 9: Migrate ExternalModels (if applicable)
 
-If you have ExternalModel resources (third-party LLM APIs like OpenAI, Bedrock, Gemini), they need manual migration. The old `ExternalModel` CRD under `maas.opendatahub.io/v1alpha1` is not auto-migrated to the new `ExternalProvider` CRD under `inference.opendatahub.io/v1alpha1`.
+If you have ExternalModel resources (third-party LLM APIs like OpenAI, Bedrock, Gemini), check them after the upgrade. The upgrade copies old `ExternalModel` resources under `maas.opendatahub.io/v1alpha1` to the new `ExternalProvider` CRD under `inference.opendatahub.io/v1alpha1` automatically, but the copy fails silently when the secret name has dots, and on RHOAI 3.5.0 the old resource is not removed. Both are fixed in RHOAI 3.5.1, see [Issue 2]({{< relref "/maas/upgrade/post-upgrade-troubleshooting#issue-2" >}}).
 
 Check for existing ExternalModels:
 
@@ -262,7 +262,7 @@ oc get externalmodel.maas.opendatahub.io -A
 oc get externalprovider.inference.opendatahub.io -A
 ```
 
-If you have old ExternalModels, recreate each one under the new API. Example for an OpenAI provider:
+If an old ExternalModel has no matching ExternalProvider, recreate it under the new API. Before you delete an old ExternalModel, check that the new resources have no `ownerReferences` pointing at it, or deleting it also deletes them. Example for an OpenAI provider:
 
 ```sh
 # 1. Create the new ExternalProvider

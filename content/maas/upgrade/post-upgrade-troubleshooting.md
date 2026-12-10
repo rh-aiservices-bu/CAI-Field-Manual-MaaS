@@ -23,7 +23,7 @@ The 3.5 release introduces several structural changes to the Models as a Service
 | **DSC status condition** | `ModelsAsServiceReady` (3.4) becomes `ModelsAsAServiceReady` (3.5). The old condition is removed after upgrade. |
 | **New component** | MCP Lifecycle Operator is added to the DSC. It watches all ConfigMaps and Secrets cluster-wide. |
 | **New CRDs** | `aitenants.maas.opendatahub.io`, `configs.maas.opendatahub.io`, `maastenantconfigs.maas.opendatahub.io`. |
-| **ExternalModel API** | Moves from `maas.opendatahub.io/v1alpha1` to `inference.opendatahub.io/v1alpha1` as `ExternalProvider`. Old resources are not auto-migrated. |
+| **ExternalModel API** | Moves from `maas.opendatahub.io/v1alpha1` to `inference.opendatahub.io/v1alpha1` as `ExternalProvider`. Old resources are copied automatically, but not when the secret name has dots ([Issue 2](#issue-2)). |
 | **OdhDashboardConfig** | The `maasAuthPolicies` flag is removed. The 3.5 webhook rejects it if present. |
 | **Tenant CR** | `Tenant` is deprecated. Replaced by `MaasTenantConfig`. Legacy values are preserved during AITenant bootstrap. |
 | **DSC component rename** | `llamastackoperator` is renamed to `ogx`. If upgrading from 3.4, update the DSC spec or the Playground section will not appear. |
@@ -89,7 +89,7 @@ In 3.5, the ExternalModel API moved from `maas.opendatahub.io/v1alpha1` to `infe
 
 Dots in secret names (which are valid Kubernetes names) now fail this validation. If you have an ExternalModel referencing a secret like `glm5.1-w8a8-key`, the migration to ExternalProvider will fail silently.
 
-Additionally, old ExternalModel resources under `maas.opendatahub.io` are **not auto-migrated** to the new `inference.opendatahub.io` ExternalProvider CRD. You need to recreate them manually.
+Additionally, the 3.5 upgrade copies old ExternalModel resources under `maas.opendatahub.io` to the new `inference.opendatahub.io` CRDs automatically, but the copy fails silently when the secret name has dots, and on 3.5.0 the old ExternalModel is not removed, so both controllers keep reconciling it and create duplicate HTTPRoutes.
 
 Fixed in RHOAI 3.5.1. The workaround below is only needed on 3.5.0.
 
@@ -148,7 +148,7 @@ oc delete externalmodel.maas.opendatahub.io <name> -n <model-ns>
 oc get externalprovider -n <model-ns>
 ```
 
-For ExternalModels without dots in the secret name, the same manual recreation is still needed - just skip the secret rename step.
+For ExternalModels without dots in the secret name, 3.5.0 already creates the new resources but leaves the old ExternalModel in place. Upgrade to RHOAI 3.5.1, which removes it. If you cannot upgrade, you can use the same manual recreation - skip the secret rename step, and before step 4 check that the new resources have no `ownerReferences` pointing at the old ExternalModel, or deleting it also deletes them.
 
 ## Issue 3: MaaS Gateway Namespace Label {#issue-3}
 
