@@ -27,10 +27,11 @@ There is no test suite. The only correctness check is the production build
 
 ```sh
 hugo --cleanDestinationDir --gc --minify --environment production \
-  --printPathWarnings 2>&1 | grep -i warn | grep -v "css.Sass: libsass"
+  --printPathWarnings > /tmp/hugo-gate.log 2>&1; echo "hugo exit=$?"
+grep -i warn /tmp/hugo-gate.log | grep -v "css.Sass: libsass"
 ```
 
-No output = clean. Build failure or any other WARN = not done. Fix and re-run.
+`hugo exit=0` and no grep output = clean. A non-zero exit is a failed build even when the grep prints nothing. Build failure or any other WARN = not done. Fix and re-run.
 Note the root 404 is expected: with a path in baseURL the dev server serves at
 `http://localhost:1313/CAI-Field-Manual-MaaS/`.
 
