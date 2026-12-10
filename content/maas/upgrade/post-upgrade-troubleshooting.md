@@ -455,7 +455,7 @@ GATEWAY_POD=$(oc get pods -n openshift-ingress \
 oc exec "$GATEWAY_POD" -n openshift-ingress -c istio-proxy -- envoy --version
 ```
 
-If the version is below 1.37.1, the fix is not available in that Envoy build. Updating OSSM (or OpenShift to a build shipping one of the listed patch releases) picks up the patched Envoy.
+An Envoy version below 1.37.1 does not mean the fix is missing: OSSM 3.3.8, 3.2.10 and 3.1.13 carry it as a backport on Envoy 1.36.x, 1.35.x and 1.34.x. Check the OSSM build instead (for the OpenShift-managed Gateway API it comes with the OpenShift z-stream). On older builds, updating OSSM (or OpenShift to a build shipping one of the listed patch releases) picks up the patched Envoy.
 
 ### Status
 
@@ -532,7 +532,7 @@ After upgrading to 3.5 and enabling the `ogx` component in the DSC, the AI Playg
 
 The root cause is a leftover `LlamaStackDistribution` CR in the model namespace. Deleting it removes the duplicate provider.
 
-RHOAI 3.6 prevents this state in the deployment UI by making MaaS and LLMInferenceService deployments mutually exclusive, but leftover CRs from a 3.4/3.5 upgrade must still be removed manually.
+RHOAI 3.6 prevents this state in the deployment UI: you can no longer select both publish to MaaS and add as AI asset for the same deployment. Leftover CRs from a 3.4/3.5 upgrade must still be removed manually.
 
 ### Symptoms
 
@@ -655,7 +655,7 @@ You should see scrape jobs listed (e.g., `serviceMonitor/redhat-ods-monitoring/l
 ## Issue 12: HTTPRoute Rule Name Collision (Multi-Model Gateway) {#issue-12}
 
 **Jira:** [RHOAIENG-93709](https://redhat.atlassian.net/browse/RHOAIENG-93709)  
-**Status:** Closed - fixed in RHOAI 3.5.3
+**Status:** Closed - data plane fix in OSSM 3.3.8 (OpenShift 4.22.z), opt-in escape hatch in RHOAI 3.5.3
 
 In Red Hat OpenShift AI 3.5, the `v3-5-0-kserve-config-llm-router-route` LLMInferenceServiceConfig preset introduces 12 hardcoded `HTTPRoute.spec.rules[].name` entries (e.g., `chat-completions`, `completions`, `models`). When multiple LLMInferenceServices are attached to the same MaaS Gateway, Istio merges all their HTTPRoutes into a single Virtual Host. Because the rule names are identical across services, Envoy treats them as duplicates - one service's Endpoint Picker (EPP) configuration overwrites the other's, causing all traffic to be routed to a single EPP regardless of which model was requested.
 
@@ -689,9 +689,9 @@ If the second command returns results, you have duplicate rule names causing rou
 
 ### Workaround
 
-The fix shipped in RHOAI 3.5.3 and upstream in Istio ([istio#61601](https://github.com/istio/istio/pull/61601), merged), which resolves InferencePool endpoint pickers per backendRef instead of per rule name. The data plane picks it up through OSSM: update OpenShift to 4.22 or later, which ships OSSM 3.3.8+ with the backported fix.
+The fix is in the data plane, upstream in Istio ([istio#61601](https://github.com/istio/istio/pull/61601), merged), which resolves InferencePool endpoint pickers per backendRef instead of per rule name. OpenShift picks it up through OSSM 3.3.8, which so far ships only in the OpenShift 4.22.z builds that include [RHSA-2026:95347](https://access.redhat.com/errata/RHSA-2026:95347) (November 2026). Earlier 4.22 builds ship OSSM 3.3.7 or older, the 4.20 and 4.21 backports are still pending, and OpenShift 5.0 builds with OSSM 3.4.3 do not include it. OSSM 3.3.7 and 3.3.8 both report Istio 1.28.10, so check the OpenShift build, not the Istio version. Upgrading RHOAI alone does not fix it.
 
-On RHOAI 3.5.3 and later there is also an escape hatch: annotate the LLMInferenceService with `serving.kserve.io/route-rule-naming: unique` to generate unique rule names per service, or set the same annotation on the LLMInferenceServiceConfig to share it across services. Cluster-wide, set `"routeRuleNaming": "unique"` under the `ingress` key of the `inferenceservice-config` ConfigMap; on RHOAI the operator owns that ConfigMap, so mark it unmanaged first. This only affects controller-managed routes (`route.http.spec` or `route.http: {}`); routes referenced through `spec.router.route.http.refs` keep their names as-is.
+On RHOAI 3.5.3 and later there is also an escape hatch that works without the OSSM update: set `serving.kserve.io/route-rule-naming: unique` under `spec.annotations` of the LLMInferenceService to generate unique rule names per service, or under `spec.annotations` of the LLMInferenceServiceConfig to share it across services. It must be in `spec.annotations`, not `metadata.annotations`, so `oc annotate` does not work. Cluster-wide, set `"routeRuleNaming": "unique"` under the `ingress` key of the `inferenceservice-config` ConfigMap; on RHOAI the operator owns that ConfigMap, so mark it unmanaged first. This only affects controller-managed routes (`route.http.spec` or `route.http: {}`); routes referenced through `spec.router.route.http.refs` keep their names as-is. Policies that target a rule by `sectionName` must be updated to the new rule names; the MaaS policies target the Gateway or the whole HTTPRoute and are not affected.
 
 ## Issue 13: Stale DNSRecord After Gateway Service Type Change {#issue-13}
 
@@ -804,7 +804,7 @@ When you hit problems after upgrading from 3.4 to 3.5, check in this order:
 | 9 | ext_proc filter_chain_not_found errors in gateway logs? | Update OSSM / Service Mesh to the listed patch releases ([Issue 8](#issue-8)) |
 | 10 | Playground shows two endpoints for same model? | Delete LlamaStackDistribution ([Issue 10](#issue-10)) |
 | 11 | Cluster behind HTTP proxy and observability metrics show 0? (`oc get proxy/cluster -o jsonpath='{.spec.httpProxy}'`) | Override proxy env vars via OpenTelemetryCollector CR ([Issue 11](#issue-11)) |
-| 12 | Multiple models on same gateway and traffic goes to wrong model? | Upgrade to RHOAI 3.5.3+ / OpenShift 4.22+, or set the route-rule-naming annotation ([Issue 12](#issue-12)) |
+| 12 | Multiple models on same gateway and traffic goes to wrong model? | Update OpenShift to a 4.22.z with OSSM 3.3.8, or on RHOAI 3.5.3+ set the route-rule-naming annotation under `spec.annotations` ([Issue 12](#issue-12)) |
 | 13 | Changed gateway from LoadBalancer to ClusterIP and DNS broken? (`oc get dnsrecord -n openshift-ingress`) | Delete stale dnsrecord ([Issue 13](#issue-13)) |
 | 14 | `maas-api` never appears / `MaaSModelRef` CRD missing, but `modelsAsAService: Managed`? (`oc get datasciencecluster default-dsc -o jsonpath='{.spec.components.llamastackoperator}'`) | Set `llamastackoperator` to `Removed` ([Issue 14](#issue-14)) |
 
