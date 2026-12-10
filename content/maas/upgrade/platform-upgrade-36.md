@@ -7,7 +7,7 @@ weight: 30
 This page walks through upgrading a working Models as a Service install from Red Hat OpenShift AI 3.5 to 3.6. The operator upgrade itself is handled by OLM (change the subscription channel from `stable-3.5` to `stable-3.6`). This guide covers everything else: the DataScienceCluster v2 to v3 conversion, the component fields that disappear, and the two leftovers that keep the DataScienceCluster from reaching `Ready`.
 
 > [!IMPORTANT]
-> This guide is not a replacement for the official Red Hat OpenShift AI [3.6 Release Notes - Known Issues](https://docs.redhat.com/en/documentation/red_hat_openshift_ai_self-managed/3.6/html/release_notes/known-issues_relnotes). Always check the release notes for the latest updates.
+> This guide is not a replacement for the official Red Hat OpenShift AI release notes. Always check them for the latest updates. There is no 3.6 product tree on the Red Hat documentation site yet: the 3.6 notes are published under 3.5 as [3.6 Early Access - Known Issues](https://docs.redhat.com/en/documentation/red_hat_openshift_ai_self-managed/3.5/html/3.6_early_access_release_notes/release-notes-3-6-ea2_release-notes-3-6-ea2#known-issues-3-6-ea2_release-notes-3-6-ea2), and the [3.5 Known Issues](https://docs.redhat.com/en/documentation/red_hat_openshift_ai_self-managed/3.5/html/release_notes/known-issues_relnotes) still apply to most of the stack.
 
 > [!NOTE]
 > Validated end to end on RHOAI 3.5.4 to 3.6.0, OCP 4.21.45, RHCL 1.4.3, single-node OpenShift on AWS. The steps are the same for 3.5.5. At the time of testing 3.6 was only published in the pre-GA catalog fragment, so the channel switch below was done inside that catalog; once 3.6 is in the standard operator index it is a plain `stable-3.5` to `stable-3.6` switch with no source change.
@@ -223,12 +223,31 @@ True
 
 ## Step 6: Check What the v3 Conversion Did to Your DSC
 
-Fields that `v3` does not define are not visible through the storage version any more. Read the DSC both ways so you know what you actually have:
+A CRD can serve several API versions, but exactly one of them is marked `storage: true`. That one is the **storage version**: the single representation Kubernetes actually persists in etcd. Everything else is a view converted on the way in and out. On 3.6 the storage version is `v3`.
 
 ```sh
-# v3 (storage): the new tree
+oc get crd datascienceclusters.datasciencecluster.opendatahub.io \
+  -o jsonpath='{range .spec.versions[*]}{.name} served={.served} storage={.storage}{"\n"}{end}'
+oc get crd datascienceclusters.datasciencecluster.opendatahub.io \
+  -o jsonpath='storedVersions={.status.storedVersions} conversion={.spec.conversion.strategy}{"\n"}'
+```
+
+Expected output:
+
+```text
+v2 served=true storage=false
+v3 served=true storage=true
+storedVersions=["v3"] conversion=Webhook
+```
+
+Both versions are still served, so you can read either one, and a plain `oc get dsc` gives you `v3`. `storedVersions` confirms every stored object is now `v3`, which is also why you cannot install 3.5 over 3.6: OLM will not drop a version that still holds objects.
+
+The consequence for `trainingoperator` is that `v3` does not define the field at all, so there is nowhere left to persist your old setting:
+
+```sh
+# v3 (storage): the field is simply not in the schema
 oc get dsc default-dsc -o jsonpath='{.spec.components.trainingoperator}{"\n"}'
-# v2 (deprecated, still served): what the old field was set to
+# v2 (deprecated, still served): reconstructed by the conversion webhook
 oc get datasciencecluster.v2.datasciencecluster.opendatahub.io default-dsc \
   -o jsonpath='{.spec.components.trainingoperator.managementState}{"\n"}'
 ```
@@ -239,6 +258,9 @@ Expected output (empty through v3, `Removed` through v2):
 
 Removed
 ```
+
+> [!WARNING]
+> The `Removed` that `v2` reports is **not** your old value. Nothing stores it: `v3` has no such field, `storedVersions` is `["v3"]`, and the `v2` schema defines no default for it. The value is synthesized by the operator's conversion webhook, which reports the component as `Removed` whether you had it `Managed` before the upgrade or not. Read it as the operator saying the component is off, not as a record of what you had configured. For that, use the `v2` backup from [Step 1](#step-1-back-up-current-state).
 
 > [!WARNING]
 > Do not try to put `kserve.modelsAsService` back. It is absent from the `v3` schema, and on `v2` a CEL rule only tolerates `Managed` if it was already `Managed`, so re-enabling fails with `modelsAsService is deprecated; cannot re-enable once Removed`. `aigateway.modelsAsAService` is the only path on 3.6.
@@ -294,7 +316,8 @@ maas-api   1/1     1            1           43m
 
 ## References
 
-- [RHOAI 3.6 Release Notes - Known Issues](https://docs.redhat.com/en/documentation/red_hat_openshift_ai_self-managed/3.6/html/release_notes/known-issues_relnotes)
+- [RHOAI 3.6 Early Access - Known Issues](https://docs.redhat.com/en/documentation/red_hat_openshift_ai_self-managed/3.5/html/3.6_early_access_release_notes/release-notes-3-6-ea2_release-notes-3-6-ea2#known-issues-3-6-ea2_release-notes-3-6-ea2) - there is no 3.6 GA release notes page yet, the 3.6 notes sit under the 3.5 documentation tree
+- [RHOAI 3.5 Release Notes - Known Issues](https://docs.redhat.com/en/documentation/red_hat_openshift_ai_self-managed/3.5/html/release_notes/known-issues_relnotes) - still applies to most of the stack on 3.6
 - [RHAI-135889 - leftover pipelines objects block AIPipelines after the upgrade](https://issues.redhat.com/browse/RHAI-135889)
 - [RHAI-151063 - TrainingOperator left running after the upgrade](https://issues.redhat.com/browse/RHAI-151063)
 - [Platform Upgrade (3.4 → 3.5)]({{< relref "/maas/upgrade/platform-upgrade" >}}) - the previous hop
