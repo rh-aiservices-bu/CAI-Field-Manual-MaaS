@@ -34,6 +34,9 @@ Nothing in the MaaS data path needed changing. Every problem was either operator
 > [!WARNING]
 > Everything on this page is RHOAI **3.4.2** on OpenShift 5.0.0-rc.7. RHOAI 3.5 GA was not tested, because the only catalog on this cluster that carries RHOAI is a snapshot taken before 3.5 shipped. That is a property of the test cluster, not a statement about 3.5 on OpenShift 5.
 
+> [!NOTE]
+> **Update, December 2026.** RHOAI **3.6.0** was installed on OpenShift **5.0.4** (single node, no GPU) from the RHOAI nightly catalog, and the DataScienceCluster reached `Ready=True`. MaaS was **not** installed in that run. See the updates in [Issue 1](#issue-1) and [Issue 2](#issue-2).
+
 ## What Works Unchanged
 
 Verified on the cluster above before changing anything:
@@ -54,6 +57,9 @@ Tracked as [RHOAIENG-102811](https://redhat.atlassian.net/browse/RHOAIENG-102811
 
 > [!IMPORTANT]
 > **Tested on RHOAI 3.4.2 only.** GA RHOAI 3.5 could not be tested on OpenShift 5, because no Red Hat catalog publishes a 3.5 channel for it.
+
+> [!NOTE]
+> **Update, December 2026 (OpenShift 5.0.4).** The `redhat-operator-index:v5.0` now carries `rhods-operator`. `stable-3.x` and `stable-3.5` resolve to `rhods-operator.3.5.5`, and `stable-3.4` to `3.4.6`. RHOAI 3.6 is only on `beta` (`3.6.0-ea.2`), there is no GA 3.6 channel in that index yet. The ticket moved to [RHAI-135704](https://redhat.atlassian.net/browse/RHAI-135704).
 
 ### Symptoms
 
@@ -128,6 +134,9 @@ oc get packagemanifest -n openshift-marketplace -l catalog=redhat-operators \
 ```
 
 Only `stable-1.5` is published, pointing at RHCL 1.5.0. For comparison, the 4.22 snapshot on the same cluster still has `stable` at `rhcl-operator.v1.4.2`, so this is a channel rename between the two indexes.
+
+> [!WARNING]
+> **Update, December 2026 (OpenShift 5.0.4).** Still only `stable-1.5`, now at `rhcl-operator.v1.5.1`. The failing Subscription is worse than it looks: OLM resolves all Subscriptions in a namespace together, so an RHCL Subscription on `stable` in `openshift-operators` also blocks every other operator there (OpenTelemetry never installed, External Secrets could not upgrade), and their conditions show only the RHCL error. Tracked as [RHAI-151181](https://redhat.atlassian.net/browse/RHAI-151181).
 
 ### Workaround
 
