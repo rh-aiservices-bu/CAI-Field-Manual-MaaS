@@ -9,6 +9,9 @@ This page walks through migrating your Models as a Service configuration after u
 > [!IMPORTANT]
 > This guide is not a replacement for the official Red Hat OpenShift AI [3.5 Release Notes - Known Issues](https://docs.redhat.com/en/documentation/red_hat_openshift_ai_self-managed/3.5/html/release_notes/known-issues_relnotes). Always check the release notes for the latest updates.
 
+> [!TIP]
+> Already on 3.5 and moving to 3.6? See [Platform Upgrade (3.5 -> 3.6)]({{< relref "/maas/upgrade/platform-upgrade-36" >}}) instead.
+
 ## Prerequisites
 
 - Red Hat OpenShift AI 3.5+ operator is installed (OLM has completed the upgrade)
@@ -112,7 +115,7 @@ use spec.components.aigateway.modelsAsAService instead. Clear to Removed after m
 The field remains respected at least through 3.6."
 ```
 
-This warning is **expected** at this point. Both old and new paths coexist through 3.6, so Models as a Service continues to work while both are present.
+This warning is **expected** at this point. On 3.5 both paths are respected, so Models as a Service continues to work while both are present. That stops at 3.6: a CEL rule only tolerates `kserve.modelsAsService` if it was already `Managed`, and DSC `v3`, the 3.6 storage version, drops the field from the schema.
 
 After you have confirmed that `aigateway.modelsAsAService` is working ([Step 11](#verification)), you can silence the warning by setting the old field to `Removed`:
 

@@ -11,6 +11,8 @@ This page covers known issues and workarounds for customers who upgraded Red Hat
 
 > [!TIP]
 > For step-by-step migration instructions, see [Platform Upgrade (3.4 -> 3.5)]({{< relref "/maas/upgrade/platform-upgrade" >}}). This page covers troubleshooting for issues that occur during or after the migration.
+>
+> If you upgraded from 3.5 to 3.6, see [Post-Upgrade Troubleshooting (3.5 -> 3.6)]({{< relref "/maas/upgrade/post-upgrade-troubleshooting-36" >}}). Most issues on this page still apply there.
 
 ## What Changes in the 3.4 -> 3.5 Upgrade {#what-changes-in-the-3-4-3-5-upgrade}
 
@@ -394,6 +396,9 @@ Add a `response.success.filters.identity` section to your AuthPolicy so that Aut
 RHCL configures the Kuadrant WASM plugin with a default 200ms Authorino authentication service timeout. Under high concurrent request load, Authorino authentication latency can exceed this threshold due to cache misses. The WASM plugin uses `failureMode: deny`, so timed-out authentication requests result in HTTP 500 or 503 responses even when model backends are healthy.
 
 This affects both Red Hat OpenShift AI 3.4 and 3.5.
+
+> [!NOTE]
+> The WASM mechanism is a property of the RHCL version, not the Red Hat OpenShift AI version. On RHCL 1.4.3 there are no `WasmPlugin` objects at all (verified on both 3.5.4 and 3.6.0: `oc get wasmplugin -A` returns `No resources found`), and enforcement runs through EnvoyFilters instead. The workaround below still applies either way, because `AUTH_SERVICE_TIMEOUT` is an operator environment variable.
 
 ### Symptoms
 
