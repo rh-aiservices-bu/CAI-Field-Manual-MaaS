@@ -60,6 +60,7 @@ contracts 1–3 must pass).
 - **No customize tokens by design** — this site has no `params.customize`. Content uses plain placeholders; `grep -rn customize content` must stay empty. That's why the `td-variant-selector.html` override exists (Shell's `renderStatus()` tail would render ` — reading as  on api`).
 - Author doctrine: the six conventions are chronological information architecture, status-gate verification (every command + verify + literal expected output), inline known issues, variant selector axes, customize tokens, dual consumption. Follow them from `CAI-Field-Manual-Hello-World/_archive/conventions.md` until doctrine is restored.
 - Do not touch without re-diffing — applies to the Shell repo's pinned oink copies (see its `AGENTS.md` / `README.md` for the full list).
+- **No people names and no customer names** anywhere: pages, `data/`, scripts, commit messages, PR titles and descriptions, PR or review comments, changelog. This includes names read in Jira comments (colleagues, customers, partners, customer cluster names). Cite the ticket, not the person ("per the OSSM-15498 comments"), and describe customer setups in generic terms. Grep the diff and the PR text for names before you push or post.
 
 ## Do not touch without re-diffing
 
