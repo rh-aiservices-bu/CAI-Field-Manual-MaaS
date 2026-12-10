@@ -63,6 +63,14 @@ Remove only the operators (everything else already cleaned up):
 
 If you prefer to remove resources selectively, follow these steps in order.
 
+### Remove Guardrails
+
+If you did [Phase 10: Guardrails]({{< relref "maas/guardrails" >}}), remove it first. The script detaches the checks from the `AITenant` and `MaaSTenantConfig`, then deletes the guarded subscription, the `AIGuardrail` policies and the NeMo Guardrails server:
+
+```sh
+./manifests/10-guardrails/setup-guardrails.sh --cleanup
+```
+
 ### Remove Models
 
 ```sh

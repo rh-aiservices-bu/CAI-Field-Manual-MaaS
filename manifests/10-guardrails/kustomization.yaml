@@ -1,0 +1,11 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# Phase 10: Guardrails (optional, RHOAI 3.6+).
+# The AITenant and MaaSTenantConfig attachments are patches on objects the
+# operator owns, so they are not here. setup-guardrails.sh applies them.
+resources:
+  - nemoguardrails.yaml
+  - aiguardrail.yaml
+  - aiguardrail-output.yaml
+  - maassubscription-guarded.yaml
