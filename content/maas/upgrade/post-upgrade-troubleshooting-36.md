@@ -392,7 +392,7 @@ oc get dsc default-dsc \
   -o jsonpath='{.status.conditions[?(@.type=="ModelsAsAServiceReady")].status}{"\n"}'
 ```
 
-Expected output on 3.6 (both pods back, ConfigMap rewritten with the 3.6 keys):
+Expected output on 3.6 (both pods back and the ConfigMap rewritten with the 3.6 keys; the AGE column reflects whenever the controller last recreated them, so right after the workaround it is seconds, not minutes):
 
 ```text
 NAME                     READY   UP-TO-DATE   AVAILABLE   AGE
@@ -478,6 +478,8 @@ These issues are not specific to 3.6 but can still bite you after it. They are d
 
 | Issue | Where |
 | --- | --- |
+| MaaS gateway namespace label | [Issue 3]({{< relref "/maas/upgrade/post-upgrade-troubleshooting#issue-3" >}}) |
+| Gateway hostname discovery (ClusterIP + Route) | [Issue 4]({{< relref "/maas/upgrade/post-upgrade-troubleshooting#issue-4" >}}) |
 | Payload-processing OOMKill | [Issue 5]({{< relref "/maas/upgrade/post-upgrade-troubleshooting#issue-5" >}}) |
 | RHCL 1.4.x rate limiting and gateway OOM | [Issue 6]({{< relref "/maas/upgrade/post-upgrade-troubleshooting#issue-6" >}}) |
 | WASM auth timeout under load | [Issue 7]({{< relref "/maas/upgrade/post-upgrade-troubleshooting#issue-7" >}}) |
@@ -487,7 +489,14 @@ These issues are not specific to 3.6 but can still bite you after it. They are d
 | HTTPRoute rule name collision (multi-model gateway) | [Issue 12]({{< relref "/maas/upgrade/post-upgrade-troubleshooting#issue-12" >}}) |
 | Stale DNSRecord after a gateway service type change | [Issue 13]({{< relref "/maas/upgrade/post-upgrade-troubleshooting#issue-13" >}}) |
 
-Two of them cannot happen on 3.6 and you can skip them: the MCP Lifecycle Operator OOM (fixed in 3.5.1) and the LlamaStackOperator/OGX conflict (`llamastackoperator` is not in the 3.6 schema at all).
+Four of the fourteen on that page do not apply to a 3.5 to 3.6 hop, so you can skip them:
+
+| Skipped | Why |
+| --- | --- |
+| Issue 1, MCP Lifecycle Operator OOM | fixed in RHOAI 3.5.1, so a cluster on 3.5 is already past it |
+| Issue 2, ExternalModel migration | that API move was the 3.4 to 3.5 hop. On 3.5 you are already on `ExternalProvider` |
+| Issue 10, duplicate Playground endpoints | the 3.6 deployment UI no longer lets a model be published to MaaS and added as an AI asset at the same time |
+| Issue 14, LlamaStackOperator/OGX conflict | `llamastackoperator` is not in the 3.6 schema at all |
 
 ## Quick Reference: Triage Order
 
@@ -495,7 +504,7 @@ When you hit problems after upgrading from 3.5 to 3.6, check in this order:
 
 | Step | Check | Fix |
 | --- | --- | --- |
-| 1 | Is DSC Ready? (`oc get dsc default-dsc -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}'`) | If the message says `aipipelines`, delete the stale pipelines operator deployment ([Issue 1](#issue-1)) |
+| 1 | Is DSC Ready? (`oc get dsc default-dsc -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}'`) | If the message says `aipipelines`, clear the 3.5 pipelines leftovers ([Issue 1](#issue-1)) |
 | 2 | Is MaaS enabled? (`oc get dsc default-dsc -o jsonpath='{.status.conditions[?(@.type=="ModelsAsAServiceReady")].status}'`) | If `False`, check the tenant config message ([Issue 4](#issue-4)) |
 | 3 | Is the tenant reconciling? (`oc get maastenantconfig -A`) | `PlatformReconcileFailed` means leftover `openshift-ingress` objects ([Issue 4](#issue-4)) |
 | 4 | Is `kubeflow-training-operator` still running? (`oc get deploy -n redhat-ods-applications \| grep kubeflow`) | Delete the orphaned module CR ([Issue 2](#issue-2)) |
