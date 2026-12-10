@@ -32,7 +32,7 @@ MaaS runs on OpenShift 5. After working around the issues below, the full verifi
 Nothing in the MaaS data path needed changing. Every problem was either operator packaging ([Issue 1](#issue-1), [Issue 2](#issue-2)) or a pre-existing assumption in this repo's own automation that OpenShift 5 happened to expose (Issues 3, 5 and 6). The automation in `scripts/setup-maas.sh` and `manifests/06-verification/verify.sh` now handles all of them.
 
 > [!WARNING]
-> Everything on this page is RHOAI **3.4.2** on OpenShift 5.0.0-rc.7. RHOAI 3.5 GA was not tested, because the only catalog on this cluster that carries RHOAI is a snapshot taken before 3.5 shipped. That is a property of the test cluster, not a statement about 3.5 on OpenShift 5.
+> Everything on this page is RHOAI **3.4.2** on OpenShift 5.0.0-rc.7. Newer RHOAI was not tested on that cluster, because the only catalog on it that carries RHOAI is a snapshot taken before 3.5 shipped. That is a property of the test cluster, not a statement about which RHOAI versions run on OpenShift 5. A later run on OpenShift 5.0.4 covered 3.6.0, see the note below.
 
 > [!NOTE]
 > **Update, December 2026.** RHOAI **3.6.0** was installed on OpenShift **5.0.4** (single node, no GPU) from the RHOAI nightly catalog, and the DataScienceCluster reached `Ready=True`. MaaS was **not** installed in that run. See the updates in [Issue 1](#issue-1) and [Issue 2](#issue-2).
@@ -56,10 +56,12 @@ Verified on the cluster above before changing anything:
 Tracked as [RHOAIENG-102811](https://redhat.atlassian.net/browse/RHOAIENG-102811).
 
 > [!IMPORTANT]
-> **Tested on RHOAI 3.4.2 only.** GA RHOAI 3.5 could not be tested on OpenShift 5, because no Red Hat catalog publishes a 3.5 channel for it.
+> **Tested on RHOAI 3.4.2 only.** GA RHOAI 3.5 could not be tested on this cluster, because its catalog snapshot publishes no 3.5 channel. Newer OpenShift 5 clusters do get one, see the note below.
 
 > [!NOTE]
-> **Update, December 2026 (OpenShift 5.0.4).** The `redhat-operator-index:v5.0` now carries `rhods-operator`. `stable-3.x` and `stable-3.5` resolve to `rhods-operator.3.5.5`, and `stable-3.4` to `3.4.6`. RHOAI 3.6 is only on `beta` (`3.6.0-ea.2`), there is no GA 3.6 channel in that index yet. The ticket moved to [RHAI-135704](https://redhat.atlassian.net/browse/RHAI-135704).
+> **Update, December 2026 (OpenShift 5.0.4).** The `redhat-operator-index:v5.0` now carries `rhods-operator`. `stable-3.x` and `stable-3.5` resolve to `rhods-operator.3.5.5`, and `stable-3.4` to `3.4.6`. RHOAI 3.6 is only on `beta` (`3.6.0-ea.2`) in that index at the time of writing; `stable-3.6` should appear once 3.6 ships there, so read the channel list off your own cluster instead of trusting this snapshot. The ticket moved to [RHAI-135704](https://redhat.atlassian.net/browse/RHAI-135704).
+>
+> No `rhods-operator` bundle sets `olm.maxOpenShiftVersion`, so OLM does not cap 3.4, 3.5 or 3.6 below OpenShift 5, and 3.5 does install there. RHOAI enablement for OpenShift 5 is tracked in [RHAISTRAT-3849](https://redhat.atlassian.net/browse/RHAISTRAT-3849). The release gates that run on OpenShift 5.0.3 use RHOAI 3.6, the MaaS smoke suite included, so 3.6 is the version to prefer on OpenShift 5.
 
 ### Symptoms
 
