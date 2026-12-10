@@ -184,6 +184,8 @@ oc patch subscription rhcl-operator -n openshift-operators --type=merge -p '{
 
 The RHCL 1.5 CSV contains only this one Deployment, so the setting does not touch Authorino, Limitador or the MCP controller, which the operator deploys on its own.
 
+Fixed in RHCL 1.5.1 (December 2026): the kuadrant-operator memory fixes (upstream PRs #2398 and #2401) landed there. Keep the Subscription override on 1.4.x and 1.5.0, where the OOM behavior remains; it was confirmed that the operator still exceeds the 500Mi limit on 1.5.0 even on an idle cluster.
+
 ## Running the MCP Gateway Next to MaaS
 
 These apply when you also follow the [MCP Gateway guide](https://github.com/rh-aiservices-bu/mcp-gateway-guide) on the same cluster.
@@ -255,4 +257,4 @@ Do this on a test cluster first.
 - Field reports that triggered this validation: RHCL 1.5 with Red Hat OpenShift AI 3.5.2 MaaS for the GA MCP Gateway, with operator memory pressure and an EnvoyFilter/Wasm reconcile loop when using the MCP Gateway. The memory issue reproduced (Issue 2). The loop did not reproduce on this setup with one `Kuadrant` instance, nor after adding a second one.
 - [Running MaaS on OpenShift 5, Issue 2]({{< relref "maas/openshift5#issue-2" >}}): on OpenShift 5 only `stable-1.5` is published.
 - [RHOAIENG-103137](https://redhat.atlassian.net/browse/RHOAIENG-103137): docs request for an RHCL 1.5 support statement with Red Hat OpenShift AI 3.5.x and for MaaS and the MCP Gateway on one cluster.
-- [RHOAIENG-98735](https://redhat.atlassian.net/browse/RHOAIENG-98735): MCP Gateway GA documentation, targeted at Red Hat OpenShift AI 3.6.
+- [RHOAIENG-98735](https://redhat.atlassian.net/browse/RHOAIENG-98735): MCP Gateway GA documentation, shipped with Red Hat OpenShift AI 3.6.

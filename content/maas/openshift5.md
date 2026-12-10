@@ -335,7 +335,7 @@ curl -sk "${MODEL_URL}/v1/chat/completions" \
 
 ## Issue 7: The Gateway HPA Sits at Maximum Replicas {#issue-7}
 
-Tracked upstream as [RHOAIENG-71755](https://redhat.atlassian.net/browse/RHOAIENG-71755) (gateway resource workaround, open) and [RHOAIENG-68589](https://redhat.atlassian.net/browse/RHOAIENG-68589) (gateway OOMKill). Worked around in this repo, see below.
+Tracked upstream as [RHOAIENG-71755](https://redhat.atlassian.net/browse/RHOAIENG-71755) (gateway resource workaround, now in review) and [RHOAIENG-68589](https://redhat.atlassian.net/browse/RHOAIENG-68589) (gateway OOMKill). Worked around in this repo, see below.
 
 Not specific to OpenShift 5, but easy to miss and expensive on a small cluster.
 
