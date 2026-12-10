@@ -122,7 +122,6 @@ Skip this phase if `--skip-install` was passed. Report "Phase 1: SKIPPED (--skip
 **Step 1a: Run the installer**
 
 ```bash
-cd /Users/rcarrata/Code/maas/CAI-Field-Manual-MaaS
 ./scripts/setup-maas.sh 2>&1
 ```
 
@@ -156,7 +155,6 @@ Skip this phase if `--skip-verify-sh` was passed.
 **Step 2a: Run verification**
 
 ```bash
-cd /Users/rcarrata/Code/maas/CAI-Field-Manual-MaaS
 ./manifests/06-verification/verify.sh --no-cleanup 2>&1
 ```
 
@@ -499,7 +497,7 @@ Use the `Write` tool to save the findings as a memory file. Determine the walkth
 - If `--walkthrough-number N` was passed, use N
 - Otherwise, check existing memory files and auto-increment
 
-Save to: `/Users/rcarrata/.claude/projects/-Users-rcarrata-Code-maas/memory/project_naive-user-guide-findings-v<N>.md`
+Save to the project's Claude memory directory: `~/.claude/projects/<project-slug>/memory/project_naive-user-guide-findings-v<N>.md`, where `<project-slug>` is the absolute path of the repo root with `/` replaced by `-` (e.g. `-Users-alice-Code-maas-CAI-Field-Manual-MaaS`). If unsure of the slug, list `~/.claude/projects/` and pick the entry matching this repo.
 
 Use the same format as previous walkthrough findings (see existing memory files for reference). Include:
 - Frontmatter with name, description, metadata (type: project)
@@ -516,7 +514,6 @@ Use the same format as previous walkthrough findings (see existing memory files 
 Run cleanup to remove test resources left by `--no-cleanup`:
 
 ```bash
-cd /Users/rcarrata/Code/maas/CAI-Field-Manual-MaaS
 ./manifests/06-verification/verify.sh --cleanup-only 2>&1
 ```
 
