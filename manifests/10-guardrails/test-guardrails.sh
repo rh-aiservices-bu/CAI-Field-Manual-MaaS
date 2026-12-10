@@ -52,13 +52,16 @@ maas_curl() {
     curl -sSk --connect-timeout 10 --max-time 90 "$@"
 }
 
-KEY_IDS=()
+# new_key runs in a subshell ($(...)), so the key IDs go to a file, not a variable.
+KEY_IDS_FILE=$(mktemp)
 cleanup_keys() {
-    for id in "${KEY_IDS[@]:-}"; do
+    local id
+    while read -r id; do
         [ -n "$id" ] || continue
         maas_curl -X DELETE -H "Authorization: Bearer ${TOKEN}" \
             "${MAAS_URL}/maas-api/v1/api-keys/${id}" >/dev/null 2>&1 || true
-    done
+    done < "$KEY_IDS_FILE"
+    rm -f "$KEY_IDS_FILE"
 }
 trap cleanup_keys EXIT
 
@@ -67,7 +70,7 @@ new_key() {
     resp=$(maas_curl -X POST -H "Authorization: Bearer ${TOKEN}" -H "Content-Type: application/json" \
         -d "{\"name\":\"${name}\",\"description\":\"test-guardrails.sh\",\"expiresIn\":\"1h\",\"subscription\":\"${sub}\"}" \
         "${MAAS_URL}/maas-api/v1/api-keys")
-    KEY_IDS+=("$(echo "$resp" | jq -r '.id // empty')")
+    echo "$resp" | jq -r '.id // empty' >> "$KEY_IDS_FILE"
     echo "$resp" | jq -r '.key // empty'
 }
 
