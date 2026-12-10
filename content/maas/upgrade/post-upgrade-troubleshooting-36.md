@@ -7,7 +7,7 @@ weight: 40
 This page covers known issues and workarounds for customers who upgraded Red Hat OpenShift AI from 3.5 to 3.6 with Models as a Service enabled. Every issue here was reproduced on a live cluster during a 3.5.4 to 3.6.0 upgrade, and every workaround was verified on the same cluster.
 
 > [!IMPORTANT]
-> This guide is not a replacement for the official Red Hat OpenShift AI [3.6 Release Notes - Known Issues](https://docs.redhat.com/en/documentation/red_hat_openshift_ai_self-managed/3.6/html/release_notes/known-issues_relnotes). Always check the release notes for the latest updates.
+> This guide is not a replacement for the official Red Hat OpenShift AI release notes. Always check them for the latest updates. There is no 3.6 product tree on the Red Hat documentation site yet: the 3.6 notes are published under 3.5 as [3.6 Early Access - Known Issues](https://docs.redhat.com/en/documentation/red_hat_openshift_ai_self-managed/3.5/html/3.6_early_access_release_notes/release-notes-3-6-ea2_release-notes-3-6-ea2#known-issues-3-6-ea2_release-notes-3-6-ea2), and the [3.5 Known Issues](https://docs.redhat.com/en/documentation/red_hat_openshift_ai_self-managed/3.5/html/release_notes/known-issues_relnotes) still apply to most of the stack.
 
 > [!TIP]
 > For step-by-step migration instructions, see [Platform Upgrade (3.5 -> 3.6)]({{< relref "/maas/upgrade/platform-upgrade-36" >}}). That page lists what changes between the two releases. This page is for when something is already broken.
@@ -161,7 +161,7 @@ Measured timeline on the test cluster:
 
 **Jira:** [RHAI-151063](https://issues.redhat.com/browse/RHAI-151063)
 
-On a fresh 3.6 install the webhook refuses a DataScienceCluster that sets `trainingoperator: Managed` and tells you exactly what to do ("Set managementState to Removed, then delete the TrainingOperator CR to clean up. Use Trainer v2 instead."). On the upgrade path nobody says anything, and the cleanup half never happens: the component is turned off without asking, the field you would manage it through is gone from the storage version, and the module CR keeps its pod running unmanaged.
+On a fresh 3.6 install the webhook refuses a DataScienceCluster that sets `trainingoperator: Managed` and tells you exactly what to do ("Set managementState to Removed, then delete the TrainingOperator CR to clean up. Use Trainer v2 instead."). On the upgrade path nobody says anything, and the cleanup half never happens: the component is turned off without asking, the field you would manage it through is gone from `v3` (the version 3.6 persists objects as), and the module CR keeps its pod running unmanaged.
 
 ### Symptoms
 
@@ -173,7 +173,7 @@ On a fresh 3.6 install the webhook refuses a DataScienceCluster that sets `train
 ### Diagnosis
 
 ```sh
-# Gone through v3 (the 3.6 storage version), Removed through v2 (deprecated, still served)
+# Not in the v3 schema at all; v2 is reconstructed by the conversion webhook and says Removed
 oc get dsc default-dsc -o jsonpath='v3=[{.spec.components.trainingoperator}]{"\n"}'
 oc get datasciencecluster.v2.datasciencecluster.opendatahub.io default-dsc \
   -o jsonpath='v2={.spec.components.trainingoperator.managementState}{"\n"}'
@@ -514,7 +514,8 @@ When you hit problems after upgrading from 3.5 to 3.6, check in this order:
 
 ## References
 
-- [RHOAI 3.6 Release Notes - Known Issues](https://docs.redhat.com/en/documentation/red_hat_openshift_ai_self-managed/3.6/html/release_notes/known-issues_relnotes)
+- [RHOAI 3.6 Early Access - Known Issues](https://docs.redhat.com/en/documentation/red_hat_openshift_ai_self-managed/3.5/html/3.6_early_access_release_notes/release-notes-3-6-ea2_release-notes-3-6-ea2#known-issues-3-6-ea2_release-notes-3-6-ea2) - there is no 3.6 GA release notes page yet, the 3.6 notes sit under the 3.5 documentation tree
+- [RHOAI 3.5 Release Notes - Known Issues](https://docs.redhat.com/en/documentation/red_hat_openshift_ai_self-managed/3.5/html/release_notes/known-issues_relnotes) - still applies to most of the stack on 3.6
 - [Platform Upgrade (3.5 -> 3.6)]({{< relref "/maas/upgrade/platform-upgrade-36" >}})
 - [Post-Upgrade Troubleshooting (3.4 -> 3.5)]({{< relref "/maas/upgrade/post-upgrade-troubleshooting" >}})
 - [RHAI-150878 - dashboardConfig.connectionTest pruned on 3.6](https://issues.redhat.com/browse/RHAI-150878)
