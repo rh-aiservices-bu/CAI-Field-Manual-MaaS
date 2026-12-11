@@ -104,39 +104,64 @@ wait_payload_processing() {
     log_info "Waiting for the payload-processing rollout in openshift-ingress..."
     sleep 10
     if ! oc rollout status deployment/payload-processing -n openshift-ingress --timeout=600s; then
-        log_warn "payload-processing rollout did not finish. Check for a Pending pod:"
-        log_warn "  oc get pods -n openshift-ingress | grep payload-processing"
+        log_error "payload-processing rollout did not finish. Check for a Pending pod:"
+        log_error "  oc get pods -n openshift-ingress | grep payload-processing"
+        return 1
     fi
     # The old pod keeps serving, without the new checks, until it is gone
     # (preStop 5s + up to 30s grace period).
-    local i
+    local i pods want
+    want=$(oc get deployment payload-processing -n openshift-ingress -o jsonpath='{.spec.replicas}')
     for i in $(seq 1 30); do
-        [ "$(oc get pods -n openshift-ingress -l app=payload-processing -o name | wc -l)" -gt 1 ] || break
+        pods=$(oc get pods -n openshift-ingress -l app=payload-processing -o name) || return 1
+        [ "$(echo "$pods" | grep -c .)" -le "${want:-1}" ] && return 0
         sleep 2
     done
+    log_error "The old payload-processing pod is still running after 60s, so the new checks are not active for every request yet."
+    return 1
 }
 
 api_translation() {
     oc get maastenantconfig default-tenant -n "$TENANT_NS" -o jsonpath='{.spec.apiTranslation.enabled}' 2>/dev/null || true
 }
 
+# The AITenant and MaaSTenantConfig guardrail lists can hold other policies.
+# Only add or remove the entries of this phase, keep everything else.
+OWN_REFS='["maas-safety","maas-output"]'
+others_only() { jq -c --argjson own "$OWN_REFS" '[.[] | select(.ref.name | IN($own[]) | not)]'; }
+
+# set_guardrails <kind> <name> <namespace> <entries-json>
+set_guardrails() {
+    local cur others new
+    cur=$(oc get "$1" "$2" -n "$3" -o json | jq -c '.spec.guardrails // []')
+    others=$(others_only <<<"$cur")
+    [ "$others" = "[]" ] || log_info "$1 $2 keeps its other guardrails: ${others}"
+    new=$(jq -c --argjson add "$4" '. + $add' <<<"$others")
+    run_cmd oc patch "$1" "$2" -n "$3" --type merge -p "{\"spec\":{\"guardrails\":${new}}}"
+}
+
+# unset_guardrails <kind> <name> <namespace>
+unset_guardrails() {
+    local cur new
+    cur=$(oc get "$1" "$2" -n "$3" -o json | jq -c '.spec.guardrails // []')
+    new=$(others_only <<<"$cur")
+    if [ "$cur" = "$new" ]; then
+        log_info "$1 $2 has no guardrails from this phase"
+    elif [ "$new" = "[]" ]; then
+        run_cmd oc patch "$1" "$2" -n "$3" --type json -p '[{"op": "remove", "path": "/spec/guardrails"}]'
+    else
+        log_info "$1 $2 keeps its other guardrails: ${new}"
+        run_cmd oc patch "$1" "$2" -n "$3" --type merge -p "{\"spec\":{\"guardrails\":${new}}}"
+    fi
+}
+
 # =============================================================================
 # Cleanup
 # =============================================================================
 if [ "$CLEANUP" = true ]; then
-    log_step "Removing guardrail attachments from AITenant and MaaSTenantConfig"
-    if [ -n "$(oc get aitenant "$TENANT" -n "$AI_TENANTS_NS" -o jsonpath='{.spec.guardrails}' 2>/dev/null)" ]; then
-        run_cmd oc patch aitenant "$TENANT" -n "$AI_TENANTS_NS" --type json \
-            -p '[{"op": "remove", "path": "/spec/guardrails"}]'
-    else
-        log_info "AITenant has no guardrails"
-    fi
-    if [ -n "$(oc get maastenantconfig default-tenant -n "$TENANT_NS" -o jsonpath='{.spec.guardrails}' 2>/dev/null)" ]; then
-        run_cmd oc patch maastenantconfig default-tenant -n "$TENANT_NS" --type json \
-            -p '[{"op": "remove", "path": "/spec/guardrails"}]'
-    else
-        log_info "MaaSTenantConfig has no guardrails"
-    fi
+    log_step "Removing this phase's guardrail attachments from AITenant and MaaSTenantConfig"
+    unset_guardrails aitenant "$TENANT" "$AI_TENANTS_NS"
+    unset_guardrails maastenantconfig default-tenant "$TENANT_NS"
 
     log_step "Deleting the guarded subscription, the AIGuardrails and the NeMo server"
     run_cmd oc delete -f "$SCRIPT_DIR/maassubscription-guarded.yaml" --ignore-not-found
@@ -182,12 +207,10 @@ fi
 # Step 3: Tenant baseline (AITenant) and tenant config (MaaSTenantConfig)
 # =============================================================================
 log_step "Step 3: Attaching pii-in to AITenant $TENANT"
-run_cmd oc patch aitenant "$TENANT" -n "$AI_TENANTS_NS" --type merge \
-    -p '{"spec":{"guardrails":[{"ref":{"name":"maas-safety"},"checks":["pii-in"]}]}}'
+set_guardrails aitenant "$TENANT" "$AI_TENANTS_NS" '[{"ref":{"name":"maas-safety"},"checks":["pii-in"]}]'
 
 log_step "Step 3: Attaching hap to MaaSTenantConfig default-tenant"
-run_cmd oc patch maastenantconfig default-tenant -n "$TENANT_NS" --type merge \
-    -p '{"spec":{"guardrails":[{"ref":{"name":"maas-safety"},"checks":["hap"]}]}}'
+set_guardrails maastenantconfig default-tenant "$TENANT_NS" '[{"ref":{"name":"maas-safety"},"checks":["hap"]}]'
 
 # =============================================================================
 # Step 4: Guarded subscription

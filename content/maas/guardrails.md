@@ -105,18 +105,50 @@ To deploy the guardrails server, the policies and the three attachments in one g
 
 ```sh
 ./manifests/10-guardrails/setup-guardrails.sh
+```
 
-# Check them (creates two temporary API keys, sends the probe prompts)
+Expected output (last lines, 57 seconds with the image already on the node):
+
+```
+[INFO] It is not attached anywhere. Re-run with --output-checks to use it.
+[INFO] Waiting for the payload-processing rollout in openshift-ingress...
+deployment "payload-processing" successfully rolled out
+
+[INFO] Guardrails are in place. Run ./test-guardrails.sh to check them.
+```
+
+The script only adds or replaces the `maas-safety` and `maas-output` entries in the `AITenant` and `MaaSTenantConfig` guardrail lists. Entries of other policies stay. It stops with an error if `payload-processing` does not finish its rollout.
+
+Check them. The test script creates two temporary API keys, sends the probe prompts and deletes the keys at the end:
+
+```sh
 ./manifests/10-guardrails/test-guardrails.sh
 ```
 
-Add `--output-checks` to also enable the output check of Step 7. Read Step 7 first, it turns API translation off for the tenant.
+Expected output (summary):
+
+```
+  Passed:      6
+  Failed:      0
+  Status:      ALL CHECKS PASSED
+```
+
+Add `--output-checks` to the setup script to also enable the output check of Step 7, then the test script runs 8 checks (see [Verify](#verify)). Read Step 7 first, it turns API translation off for the tenant.
 
 To remove everything:
 
 ```sh
 ./manifests/10-guardrails/setup-guardrails.sh --cleanup
 ```
+
+Expected output (last lines):
+
+```
+deployment "payload-processing" successfully rolled out
+[INFO] Guardrails removed.
+```
+
+Check that nothing is left with the commands in [Cleanup](#cleanup).
 
 The rest of this page walks through each step manually.
 
@@ -262,9 +294,15 @@ Every attachment change rolls out `payload-processing`. Wait for the rollout, an
 
 ```sh
 wait_gateway() {
+  local pods
   sleep 10
-  oc rollout status deployment/payload-processing -n openshift-ingress --timeout=600s
-  while [ "$(oc get pods -n openshift-ingress -l app=payload-processing -o name | wc -l)" -gt 1 ]; do sleep 2; done
+  oc rollout status deployment/payload-processing -n openshift-ingress --timeout=600s || return 1
+  for _ in $(seq 1 30); do
+    pods=$(oc get pods -n openshift-ingress -l app=payload-processing -o name) || return 1
+    [ "$(echo "$pods" | grep -c .)" -le 1 ] && return 0
+    sleep 2
+  done
+  echo "old payload-processing pod still running"; return 1
 }
 wait_gateway
 ```
@@ -717,7 +755,25 @@ Wait until only one `payload-processing` pod is left before you rely on a new ch
 ./manifests/10-guardrails/setup-guardrails.sh --cleanup
 ```
 
-Or manually:
+Expected output (last lines):
+
+```
+[STEP] Removing this phase's guardrail attachments from AITenant and MaaSTenantConfig
+aitenant.maas.opendatahub.io/models-as-a-service patched
+maastenantconfig.maas.opendatahub.io/default-tenant patched
+[STEP] Deleting the guarded subscription, the AIGuardrails and the NeMo server
+maassubscription.maas.opendatahub.io "qwen3-06b-guarded" deleted
+aiguardrail.aigateway.opendatahub.io "maas-safety" deleted
+aiguardrail.aigateway.opendatahub.io "maas-output" deleted
+nemoguardrails.trustyai.opendatahub.io "maas-rails" deleted
+[INFO] Waiting for the payload-processing rollout in openshift-ingress...
+deployment "payload-processing" successfully rolled out
+[INFO] Guardrails removed.
+```
+
+The script only removes the `maas-safety` and `maas-output` entries. If the tenant has guardrails of other policies, they stay, and the script prints them.
+
+Or manually. These two patches remove the whole `spec.guardrails` list, so only use them when this phase added the only entries:
 
 ```sh
 oc patch aitenant models-as-a-service -n ai-tenants --type json \
@@ -734,7 +790,25 @@ oc patch maastenantconfig default-tenant -n models-as-a-service --type merge \
   -p '{"spec":{"apiTranslation":{"enabled":true}}}'
 ```
 
-The cleanup script took 38 seconds here. The NeMo Deployment in `redhat-ai-gateway-infra` goes away with the CR, and `payload-processing` rolls out once more without any `ai_guardrails` filter.
+The cleanup script took 38 seconds here. The NeMo Deployment in `redhat-ai-gateway-infra` goes away with the CR, and `payload-processing` rolls out once more without any `ai_guardrails` filter. Check that nothing is left:
+
+```sh
+oc get nemoguardrails,aiguardrail -n models-as-a-service
+oc get aitenant models-as-a-service -n ai-tenants -o jsonpath='guardrails={.spec.guardrails}{"\n"}'
+oc get maastenantconfig default-tenant -n models-as-a-service \
+  -o jsonpath='guardrails={.spec.guardrails} apiTranslation={.spec.apiTranslation}{"\n"}'
+oc get cm payload-processing-plugins -n openshift-ingress \
+  -o jsonpath='{.data.extproc\.yaml}' | grep -c ai_guardrails
+```
+
+Expected output:
+
+```
+No resources found in models-as-a-service namespace.
+guardrails=
+guardrails= apiTranslation={"enabled":true}
+0
+```
 
 ## References
 
