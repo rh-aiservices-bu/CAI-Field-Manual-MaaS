@@ -53,7 +53,7 @@ This runs Phases 0-6 automatically. The script detects what's already installed 
 | 1 | Operators - `oc apply -k manifests/01-prerequisites/operators/`, wait for CSVs | 2-5 min |
 | 2 | Platform - Kuadrant, UWM, GatewayClass, envsubst Gateway | 2-5 min |
 | 3 | MaaS Platform - PostgreSQL secrets/deployment | 2-3 min |
-| 4 | RHOAI - DSC with MaaS Managed (`aigateway.modelsAsAService` on 3.5+, `kserve.modelsAsService` on 3.4), Dashboard flags, wait for maas-api | 3-5 min |
+| 4 | RHOAI - DSC with MaaS Managed (`aigateway.modelsAsAService` on 3.5+, `kserve.modelsAsService` on 3.4), Dashboard flags, wait for maas-api, check Gateway -> Authorino TLS | 3-5 min |
 | 5 | Model - auto-detect GPU, apply Kustomize, wait for Ready | 0.5-15 min |
 | 6 | Verify - 6-phase E2E (API, auth, rate limits, cleanup) | 3-5 min |
 | 7 | Observability - COO subscription + Gateway TelemetryPolicy | 2-3 min |
