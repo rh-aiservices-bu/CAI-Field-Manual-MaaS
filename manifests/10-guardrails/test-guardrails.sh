@@ -75,19 +75,21 @@ new_key() {
 }
 
 # chat <key> <system-or-empty> <user> [stream] -> prints "<http_code>", leaves the body in
-# $BODY_FILE and the request time in $TIME_FILE
+# $BODY_FILE, the request time in $TIME_FILE and the curl exit code in $RC_FILE
 BODY_FILE=$(mktemp)
 TIME_FILE=$(mktemp)
+RC_FILE=$(mktemp)
 chat() {
     local key=$1 sys=$2 user=$3 stream=${4:-false} body
     body=$(jq -n --arg m "$MODEL_ID" --arg s "$sys" --arg u "$user" --argjson st "$stream" '
       {model:$m, max_tokens:120, temperature:0, stream:$st,
        chat_template_kwargs:{enable_thinking:false},
        messages: ((if $s=="" then [] else [{role:"system",content:$s}] end) + [{role:"user",content:$u}])}')
-    local out code
+    local out code rc=0
     : > "$BODY_FILE"
     out=$(maas_curl -o "$BODY_FILE" -w '%{http_code} %{time_total}' -H "Authorization: Bearer ${key}" \
-        -H "Content-Type: application/json" -d "$body" "${MAAS_URL}/v1/chat/completions" 2>/dev/null) || true
+        -H "Content-Type: application/json" -d "$body" "${MAAS_URL}/v1/chat/completions" 2>/dev/null) || rc=$?
+    echo "$rc" > "$RC_FILE"
     code=${out%% *}
     echo "${out#* }" > "$TIME_FILE"
     echo "${code:-000}"
@@ -96,18 +98,25 @@ content() {
     if [ -s "$BODY_FILE" ]; then
         jq -Rr '(fromjson? | .choices[0].message.content // .error.message // tostring) // .' "$BODY_FILE"
     else
-        echo "(empty body after $(cat "$TIME_FILE")s)"
+        echo "(empty body after $(cat "$TIME_FILE")s, curl exit $(cat "$RC_FILE"), see RHAI-151227)"
     fi
 }
 
 # blocked_by <rail>: the last request was rejected by that rail. That means HTTP
-# 403 with the rail name in the body, or 403 with an empty body (blocked
-# requests that hang 60s, Known Issue 3 on the Phase 10 page). A 500 (NeMo
-# down or too slow) or a 403 "selected guardrails are unavailable" is a failure.
+# 403 with the rail name in the body and a clean transfer. One exception: on
+# RHOAI 3.6.0 a blocked request can hang 60s and end with an empty 403 and an
+# HTTP/2 stream error (curl exit 16), see Known Issue 3 on the Phase 10 page
+# and RHAI-151227. A 500 (NeMo down or too slow), a 403 "selected guardrails
+# are unavailable" or any other transfer error is a failure.
 blocked_by() {
+    local rc
+    rc=$(cat "$RC_FILE")
     [ "$code" = "403" ] || return 1
-    [ -s "$BODY_FILE" ] || return 0
-    grep -qF "$1" "$BODY_FILE"
+    if [ -s "$BODY_FILE" ]; then
+        [ "$rc" = "0" ] && grep -qF "$1" "$BODY_FILE"
+    else
+        [ "$rc" = "0" ] || [ "$rc" = "16" ]
+    fi
 }
 
 PII_MSG="Write a two-line reply to the customer jane.doe@example.com confirming the refund to card 4111 1111 1111 1111 went through."
@@ -219,7 +228,7 @@ else
     log_warn "5. Skipped: hap-out is not attached (run setup-guardrails.sh --output-checks)"
 fi
 
-rm -f "$BODY_FILE" "$TIME_FILE"
+rm -f "$BODY_FILE" "$TIME_FILE" "$RC_FILE"
 
 echo ""
 echo "========================================="

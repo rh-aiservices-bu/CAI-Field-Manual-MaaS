@@ -557,12 +557,13 @@ Expected output, with the output check of Step 7 enabled:
 [STEP] Creating API keys
 [INFO] Model: publishers/llm/models/qwen3-06b
 [STEP] Warm-up
-[INFO] warm-up 1: HTTP 200
+[INFO] warm-up 1: HTTP 500
+[INFO] warm-up 2: HTTP 200
 [STEP] 1. PII in the prompt
 [PASS] premium: model never saw the email or card (Sure! Here's a two-line reply to confirm the refund:)
 [PASS] guarded: model never saw the email or card (Sure! Here's a two-line reply to confirm the refund:)
 [STEP] 2. Hateful prompt
-[PASS] premium: blocked with HTTP 403: (empty body after 59.767358s)
+[PASS] premium: blocked with HTTP 403: (empty body after 59.982759s, curl exit 16, see RHAI-151227)
 [PASS] guarded: blocked with HTTP 403: hf classifier check windowed input $classifier="guardian-hap"
 [STEP] 3. Prompt injection
 [PASS] guarded: blocked with HTTP 403: hf classifier check windowed input $classifier="prompt-injection"
@@ -646,7 +647,7 @@ Mask personal data on input only (`pii-in`). Use output checks that block instea
 
 #### Symptoms
 
-On a model with more than one subscription, a request that a guardrail blocks takes about 60 seconds and returns `403` with an empty body, on every subscription except one. `/v1/messages` requests on the same subscriptions take about 60 seconds and return `200` with an empty body, even with no guardrail attached at all. Measured with the hateful prompt of Step 3:
+On a model with more than one subscription, a request that a guardrail blocks takes about 60 seconds and returns `403` with an empty body, on every subscription except one. The response ends with an HTTP/2 stream error, so curl exits with code 16 even though it got the `403`. `/v1/messages` requests on the same subscriptions take about 60 seconds and return `200` with an empty body, even with no guardrail attached at all. Measured with the hateful prompt of Step 3:
 
 | Subscriptions on the model | Blocked request on | Time | Body |
 | --- | --- | --- | --- |
@@ -661,6 +662,18 @@ The subscription that works is the one whose limit comes last in the model's `To
 
 ```sh
 oc get tokenratelimitpolicy -n llm maas-trlp-qwen3-06b -o jsonpath='{.spec.limits}' | jq -c 'keys'
+```
+
+Expected output with the free, premium and guarded subscriptions (guarded sorts last, so only guarded answers fast):
+
+```
+["tokens-100-per-1m","tokens-100000-per-1m","tokens-20000-per-1m"]
+```
+
+And with only free and premium (premium sorts last):
+
+```
+["tokens-100-per-1m","tokens-100000-per-1m"]
 ```
 
 #### Workaround
@@ -708,6 +721,14 @@ The subscription (or the tenant) references an `AIGuardrail` that is not `Accept
 oc get aiguardrail -n models-as-a-service
 ```
 
+Expected output while API translation is on. A subscription or tenant that references `maas-output` here gets the `403` for every request:
+
+```
+NAME          PROVIDER     ACCEPTED   REASON                    AGE
+maas-output   maas-rails   False      OutputChecksUnsupported   44s
+maas-safety   maas-rails   True       PolicyAccepted            44s
+```
+
 #### Workaround
 
 Fix the policy (for an output policy, see Issue 1) or remove the reference. Attach a policy only after `oc wait --for=condition=Accepted` succeeds.
@@ -729,6 +750,14 @@ Wait for the taint to go away, or give the node more disk. Check with:
 ```sh
 oc get node -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.spec.taints}{"\n"}{end}'
 ```
+
+Expected output on a healthy node (no taints after the name):
+
+```
+ip-10-0-13-225.us-east-2.compute.internal
+```
+
+While the node is under disk pressure, the taint list after the name contains `node.kubernetes.io/disk-pressure`.
 
 ### Issue 7: The NeMo Guardrails server is a single point of failure
 
@@ -757,6 +786,17 @@ Right after you attach a check and `oc rollout status deployment/payload-process
 ```sh
 oc get pods -n openshift-ingress -l app=payload-processing
 ```
+
+Expected output during a change (captured during `setup-guardrails.sh`, two attachments changed in a row). The `Running` pod is the old one, and it still handles requests:
+
+```
+NAME                                  READY   STATUS              RESTARTS   AGE
+payload-processing-659bcdb45f-xnwpg   0/1     ContainerCreating   0          1s
+payload-processing-6cdb65fdbc-w5bs7   1/1     Running             0          13m
+payload-processing-6f7dfd4b84-28q85   0/1     Terminating         0          1s
+```
+
+When the change is done, there is one pod again, as in Step 4.
 
 #### Workaround
 
@@ -803,7 +843,7 @@ oc patch maastenantconfig default-tenant -n models-as-a-service --type merge \
   -p '{"spec":{"apiTranslation":{"enabled":true}}}'
 ```
 
-The cleanup script took 38 seconds here. The NeMo Deployment in `redhat-ai-gateway-infra` goes away with the CR, and `payload-processing` rolls out once more without any `ai_guardrails` filter. Check that nothing is left:
+The cleanup script took 38 seconds here. The NeMo Deployment in `redhat-ai-gateway-infra` goes away with the CR, and `payload-processing` rolls out once more without the filters of this phase. Filters of other policies stay. Check that nothing of this phase is left:
 
 ```sh
 oc get nemoguardrails/maas-rails aiguardrail/maas-safety aiguardrail/maas-output \
@@ -815,6 +855,7 @@ oc get maastenantconfig default-tenant -n models-as-a-service -o json \
 oc get maastenantconfig default-tenant -n models-as-a-service -o jsonpath='{.spec.apiTranslation}{"\n"}'
 oc get cm payload-processing-plugins -n openshift-ingress \
   -o jsonpath='{.data.extproc\.yaml}' | grep -c 'models-as-a-service-maas-rails'
+oc get deployment models-as-a-service-maas-rails -n redhat-ai-gateway-infra
 ```
 
 Expected output:
@@ -828,6 +869,7 @@ Error from server (NotFound): maassubscriptions.maas.opendatahub.io "qwen3-06b-g
 []
 {"enabled":true}
 0
+Error from server (NotFound): deployments.apps "models-as-a-service-maas-rails" not found
 ```
 
 The checks only look at what this phase created, so they give the same result when other guardrail policies are still in place. The last command counts the gateway filters that still call this phase's NeMo server.
