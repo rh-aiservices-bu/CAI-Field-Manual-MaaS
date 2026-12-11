@@ -307,6 +307,19 @@ wait_gateway() {
 wait_gateway
 ```
 
+When it returns, only the new pod is left:
+
+```sh
+oc get pods -n openshift-ingress -l app=payload-processing
+```
+
+Expected output (one pod):
+
+```
+NAME                                  READY   STATUS    RESTARTS   AGE
+payload-processing-6cdb65fdbc-w5bs7   1/1     Running   0          10m
+```
+
 The gateway now has one `ai_guardrails` filter that calls the NeMo server with the `mask-pii` configuration:
 
 ```sh
@@ -793,22 +806,31 @@ oc patch maastenantconfig default-tenant -n models-as-a-service --type merge \
 The cleanup script took 38 seconds here. The NeMo Deployment in `redhat-ai-gateway-infra` goes away with the CR, and `payload-processing` rolls out once more without any `ai_guardrails` filter. Check that nothing is left:
 
 ```sh
-oc get nemoguardrails,aiguardrail -n models-as-a-service
-oc get aitenant models-as-a-service -n ai-tenants -o jsonpath='guardrails={.spec.guardrails}{"\n"}'
-oc get maastenantconfig default-tenant -n models-as-a-service \
-  -o jsonpath='guardrails={.spec.guardrails} apiTranslation={.spec.apiTranslation}{"\n"}'
+oc get nemoguardrails/maas-rails aiguardrail/maas-safety aiguardrail/maas-output \
+  maassubscription/qwen3-06b-guarded -n models-as-a-service
+oc get aitenant models-as-a-service -n ai-tenants -o json \
+  | jq -c '[.spec.guardrails[]? | select(.ref.name | IN("maas-safety", "maas-output"))]'
+oc get maastenantconfig default-tenant -n models-as-a-service -o json \
+  | jq -c '[.spec.guardrails[]? | select(.ref.name | IN("maas-safety", "maas-output"))]'
+oc get maastenantconfig default-tenant -n models-as-a-service -o jsonpath='{.spec.apiTranslation}{"\n"}'
 oc get cm payload-processing-plugins -n openshift-ingress \
-  -o jsonpath='{.data.extproc\.yaml}' | grep -c ai_guardrails
+  -o jsonpath='{.data.extproc\.yaml}' | grep -c 'models-as-a-service-maas-rails'
 ```
 
 Expected output:
 
 ```
-No resources found in models-as-a-service namespace.
-guardrails=
-guardrails= apiTranslation={"enabled":true}
+Error from server (NotFound): nemoguardrails.trustyai.opendatahub.io "maas-rails" not found
+Error from server (NotFound): aiguardrails.aigateway.opendatahub.io "maas-safety" not found
+Error from server (NotFound): aiguardrails.aigateway.opendatahub.io "maas-output" not found
+Error from server (NotFound): maassubscriptions.maas.opendatahub.io "qwen3-06b-guarded" not found
+[]
+[]
+{"enabled":true}
 0
 ```
+
+The checks only look at what this phase created, so they give the same result when other guardrail policies are still in place. The last command counts the gateway filters that still call this phase's NeMo server.
 
 ## References
 

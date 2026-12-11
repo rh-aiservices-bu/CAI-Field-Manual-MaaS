@@ -74,13 +74,17 @@ If you did [Phase 10: Guardrails]({{< relref "maas/guardrails" >}}), remove it f
 Check that the guardrail resources are gone:
 
 ```sh
-oc get nemoguardrails,aiguardrail -n models-as-a-service
+oc get nemoguardrails/maas-rails aiguardrail/maas-safety aiguardrail/maas-output \
+  maassubscription/qwen3-06b-guarded -n models-as-a-service
 ```
 
 Expected output:
 
 ```
-No resources found in models-as-a-service namespace.
+Error from server (NotFound): nemoguardrails.trustyai.opendatahub.io "maas-rails" not found
+Error from server (NotFound): aiguardrails.aigateway.opendatahub.io "maas-safety" not found
+Error from server (NotFound): aiguardrails.aigateway.opendatahub.io "maas-output" not found
+Error from server (NotFound): maassubscriptions.maas.opendatahub.io "qwen3-06b-guarded" not found
 ```
 
 The [Phase 10 cleanup]({{< relref "maas/guardrails#cleanup" >}}) has the full check, including API translation.
