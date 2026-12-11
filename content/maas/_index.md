@@ -90,6 +90,12 @@ Each phase has step-by-step instructions, status gates, and troubleshooting.
 | --- | --- | --- |
 | [9. External OIDC Authentication]({{< relref "maas/external-oidc" >}}) _(optional)_ | Integrate MaaS with Keycloak or other OIDC providers for corporate authentication | 10-15 min |
 
+### Guardrails
+
+| Phase | Description | Time |
+| --- | --- | --- |
+| [10. Guardrails]({{< relref "maas/guardrails" >}}) _(optional, RHOAI 3.6)_ | Mask personal data, block hateful prompts and prompt injection with TrustyAI NeMo Guardrails, per platform, tenant or subscription | 10-15 min |
+
 ## Automated Setup
 
 For end-to-end deployment using a single script, see the [Automated Setup]({{< relref "maas/quick-start" >}}) page.

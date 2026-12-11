@@ -1,0 +1,25 @@
+# Output check, kept in its own policy on purpose.
+# - It is only Accepted when API translation is off for the tenant
+#   (MaaSTenantConfig spec.apiTranslation.enabled not true).
+# - Every request it covers can no longer stream (HTTP 422).
+# Keeping it apart means the input policy stays Accepted when this one is not.
+#
+# Only hap-out is here. A pii-out check (configId mask-pii, phase Output) is
+# accepted, but on RHOAI 3.6.0 the redaction of a vLLM response fails, and any
+# answer with a name or a date comes back as an error. See the Phase 10 page.
+apiVersion: aigateway.opendatahub.io/v1alpha1
+kind: AIGuardrail
+metadata:
+  name: maas-output
+  namespace: models-as-a-service
+spec:
+  provider:
+    nemo:
+      ref:
+        name: maas-rails
+    timeout: 5s
+  checks:
+    - name: hap-out
+      configId: filter-hap
+      phases:
+        - Output

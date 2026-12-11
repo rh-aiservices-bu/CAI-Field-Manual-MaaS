@@ -63,6 +63,32 @@ Remove only the operators (everything else already cleaned up):
 
 If you prefer to remove resources selectively, follow these steps in order.
 
+### Remove Guardrails
+
+If you did [Phase 10: Guardrails]({{< relref "maas/guardrails" >}}), remove it first. The script detaches the checks from the `AITenant` and `MaaSTenantConfig`, then deletes the guarded subscription, the `AIGuardrail` policies and the NeMo Guardrails server:
+
+```sh
+./manifests/10-guardrails/setup-guardrails.sh --cleanup
+```
+
+Check that the guardrail resources are gone:
+
+```sh
+oc get nemoguardrails/maas-rails aiguardrail/maas-safety aiguardrail/maas-output \
+  maassubscription/qwen3-06b-guarded -n models-as-a-service
+```
+
+Expected output:
+
+```
+Error from server (NotFound): nemoguardrails.trustyai.opendatahub.io "maas-rails" not found
+Error from server (NotFound): aiguardrails.aigateway.opendatahub.io "maas-safety" not found
+Error from server (NotFound): aiguardrails.aigateway.opendatahub.io "maas-output" not found
+Error from server (NotFound): maassubscriptions.maas.opendatahub.io "qwen3-06b-guarded" not found
+```
+
+The [Phase 10 cleanup]({{< relref "maas/guardrails#cleanup" >}}) has the full check, including API translation.
+
 ### Remove Models
 
 ```sh

@@ -1,0 +1,31 @@
+# Input checks. They work on every 3.6 tenant, with or without API
+# translation, and they keep streaming working.
+# Attachments pick checks by name:
+#   AITenant           -> pii-in     (every request in the tenant)
+#   MaaSTenantConfig   -> hap        (every request in the tenant)
+#   qwen3-06b-guarded  -> jailbreak  (only keys of that subscription)
+apiVersion: aigateway.opendatahub.io/v1alpha1
+kind: AIGuardrail
+metadata:
+  name: maas-safety
+  namespace: models-as-a-service
+spec:
+  provider:
+    nemo:
+      ref:
+        name: maas-rails
+    # Required, there is no default.
+    timeout: 5s
+  checks:
+    - name: pii-in
+      configId: mask-pii
+      phases:
+        - Input
+    - name: jailbreak
+      configId: detect-injection
+      phases:
+        - Input
+    - name: hap
+      configId: filter-hap
+      phases:
+        - Input

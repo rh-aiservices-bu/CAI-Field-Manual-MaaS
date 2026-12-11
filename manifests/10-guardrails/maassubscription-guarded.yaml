@@ -1,0 +1,32 @@
+# A third subscription for qwen3-06b. It adds the jailbreak check on top of
+# the tenant guardrails (pii-in from the AITenant, hap from the
+# MaaSTenantConfig). Priority 5 is lower than free (10) and premium (20), so
+# it is never picked for an API key created without an explicit subscription.
+# The existing MaaSAuthPolicy qwen3-06b-access already allows this group.
+apiVersion: maas.opendatahub.io/v1alpha1
+kind: MaaSSubscription
+metadata:
+  name: qwen3-06b-guarded
+  namespace: models-as-a-service
+  annotations:
+    openshift.io/display-name: Qwen3-0.6B Guarded Tier
+    openshift.io/description: "Guarded tier: prompt injection blocked on top of the tenant guardrails"
+spec:
+  owner:
+    groups:
+      - name: system:authenticated
+    users: []
+  priority: 5
+  modelRefs:
+    - name: qwen3-06b
+      namespace: llm
+      tokenRateLimits:
+        - limit: 20000
+          window: 1m
+  # Subscription-wide attachment: applies to every model in modelRefs.
+  # Use spec.modelRefs[].guardrails instead to attach to one model only.
+  guardrails:
+    - ref:
+        name: maas-safety
+      checks:
+        - jailbreak
