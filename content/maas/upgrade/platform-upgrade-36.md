@@ -114,6 +114,15 @@ channel=stable-3.6 approval=Automatic
 > With `installPlanApproval: Manual` you also have to approve the InstallPlan:
 > `oc patch installplan <name> -n redhat-ods-operator --type=merge -p '{"spec":{"approved":true}}'`.
 
+> [!IMPORTANT]
+> The channel switch alone is not always enough. The `rhods-operator.3.6.0` bundle declares `replaces: rhods-operator.3.5.5` and sets no `olm.skipRange`, so OLM has an edge into 3.6.0 from 3.5.5 only. Start from a newer 3.5 z-stream and the subscription just reports `state: AtLatestKnown`, no InstallPlan is generated and nothing happens:
+>
+> ```sh
+> oc get sub rhods-operator -n redhat-ods-operator -o jsonpath='{.status.state}{"\n"}'
+> ```
+>
+> When there is no path, delete the `rhods-operator` subscription and CSV and let the operator install fresh from the 3.6 channel. The DataScienceCluster, the CRDs and every MaaS object survive that - it is an operator-level reinstall, not a teardown. Do **not** delete the DSC or the CRDs as part of it ([Issue 5]({{< relref "/maas/upgrade/post-upgrade-troubleshooting-36#issue-5" >}})).
+
 ## Step 3: Watch the CSV Replacement and the CRD Conversion
 
 The CRD is converted almost immediately, well before the new CSV finishes installing. On the test cluster the DataScienceCluster CRD moved to `v3` storage 25 seconds after the channel patch, and the new CSV reached `Succeeded` about four minutes in.

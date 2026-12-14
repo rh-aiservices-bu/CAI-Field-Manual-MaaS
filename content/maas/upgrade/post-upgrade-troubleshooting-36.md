@@ -311,6 +311,9 @@ They survive DSC deletion, operator uninstall, CRD deletion and a complete RHOAI
 > [!NOTE]
 > A normal 3.5 to 3.6 **upgrade does not hit this.** With the controller running, 3.6 replaces the 3.5-created Deployment correctly, across the immutable selector change, and rewrites the ConfigMap. This was tested explicitly. The failure only appears when you uninstall one version and install another.
 
+> [!NOTE]
+> An **operator-level** reinstall - subscription and CSV deleted, DSC kept - does report `PlatformReconcileFailed`, but it clears itself. The reason text is `cleanup IPP resources: IPP writer openshift-ingress/payload-processing is terminating; defer IPP-owned HTTPRoute cleanup`, and the controller deletes and recreates both Deployments on its own. On a 3.5.6 to 3.6.0 reinstall it took about two minutes from `rhods-operator.3.6.0` reaching `Succeeded`. Wait that long before reaching for the workaround below, otherwise you delete objects the controller is already replacing.
+
 The two releases disagree about the implementation, which is what makes the leftovers fatal:
 
 | | RHOAI 3.5.4 | RHOAI 3.6.0 |
