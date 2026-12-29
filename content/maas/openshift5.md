@@ -154,7 +154,7 @@ oc get odhdashboardconfig odh-dashboard-config -n redhat-ods-applications \
 
 ## Issue 3: The Cluster Observability Operator Blocks RHOAI Monitoring Objects {#issue-3}
 
-Not specific to OpenShift 5: it follows the COO version. Not yet tracked in Jira at the time of writing. Worked around in this repo, see below.
+Tracked as [RHAI-156909](https://redhat.atlassian.net/browse/RHAI-156909). Not specific to OpenShift 5: it follows the COO version. Worked around in this repo, see below.
 
 ### Symptoms
 

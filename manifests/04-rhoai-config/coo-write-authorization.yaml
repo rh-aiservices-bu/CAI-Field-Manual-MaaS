@@ -4,7 +4,8 @@
 # writer also has create/update/delete on a matching *virtual* resource in
 # authorization.observability.openshift.io. RHOAI 3.6.0 does not ship that
 # permission, so KServe stops at its PersesDashboards (no LLMInferenceService
-# configs, no serving runtimes) and AIPipelines cannot create its ServiceMonitor.
+# configs, no serving runtimes) and AIPipelines cannot create its ServiceMonitor
+# (RHAI-156909).
 #
 # This only grants COO's extra gate to the RHOAI service accounts. The real
 # objects are still governed by RHOAI's own RBAC. Apply only when the policy
