@@ -460,6 +460,11 @@ IS_36_PLUS=false
 if printf '%s\n' "3.6" "$RHOAI_MAJOR_MINOR" | sort -V | head -1 | grep -qx "3.6"; then
     IS_36_PLUS=true
 fi
+# Only RHOAI 3.6 is supported and tested on OpenShift 5
+OCP_MAJOR=$(oc get clusterversion version -o jsonpath='{.status.desired.version}' 2>/dev/null | cut -d. -f1)
+if [ "${OCP_MAJOR:-0}" -ge 5 ] 2>/dev/null && [ "$IS_36_PLUS" = false ]; then
+    log_warn "RHOAI $RHOAI_MAJOR_MINOR is not supported on OpenShift 5, only 3.6 is. Use --rhoai-version 3.6"
+fi
 if [ "$IS_35_PLUS" = true ]; then
     MAAS_API_NS="$GATEWAY_INFRA_NS"
 else
@@ -1192,6 +1197,15 @@ if should_run 4; then
 
     refresh_rhoai_version
 
+    # COO 1.5.8+ gates Perses/ServiceMonitor writes behind virtual permissions
+    # RHOAI does not have. Without them KServe never applies its serving
+    # configs and AIPipelines never gets its ServiceMonitor.
+    # Runs before the skip check so resumed runs get it too.
+    if oc get validatingadmissionpolicy authorize-cr-writes.observability.openshift.io &>/dev/null; then
+        log_warn "COO write-authorization policy found - granting it to the RHOAI service accounts"
+        run_cmd oc apply -f "$MANIFESTS_DIR/04-rhoai-config/coo-write-authorization.yaml"
+    fi
+
     if [ "$HAS_MAAS_MANAGED" = true ] && \
        { [ "$IS_35_PLUS" = false ] || [ "$MAAS_STATE_35" = "Managed" ]; }; then
         log_info "DSC already has MaaS: Managed, skipping"
@@ -1232,7 +1246,13 @@ if should_run 4; then
 
         log_step "Applying OdhDashboardConfig..."
         wait_for_crd "odhdashboardconfigs.opendatahub.io" 300
-        run_cmd oc apply -f "$MANIFESTS_DIR/04-rhoai-config/odh-dashboard-config.yaml"
+        # 3.6 rejects the whole object if it sets the deprecated externalModels
+        # flag and the operator created the CR first (RHAI-151180)
+        DASHBOARD_CFG="$MANIFESTS_DIR/04-rhoai-config/odh-dashboard-config.yaml"
+        if [ "$IS_36_PLUS" = true ]; then
+            DASHBOARD_CFG="$MANIFESTS_DIR/04-rhoai-config/odh-dashboard-config-36.yaml"
+        fi
+        run_cmd oc apply -f "$DASHBOARD_CFG"
         if [ "$DRY_RUN" = false ]; then
             for _attempt in 1 2 3; do
                 sleep 10
@@ -1240,7 +1260,7 @@ if should_run 4; then
                     -o jsonpath='{.spec.dashboardConfig.modelAsService}' 2>/dev/null || echo "")
                 if [ "$MAAS_FLAG" = "true" ]; then break; fi
                 log_warn "Dashboard config flags overridden by operator — re-applying (attempt $_attempt)..."
-                oc apply -f "$MANIFESTS_DIR/04-rhoai-config/odh-dashboard-config.yaml" 2>/dev/null || true
+                oc apply -f "$DASHBOARD_CFG" 2>/dev/null || true
             done
         fi
         log_info "Dashboard config applied"
@@ -1622,6 +1642,11 @@ if should_run 7 && { [ "$WITH_OBSERVABILITY" = true ] || [ "$WITH_REDIS" = true 
         done
         if [ "${COO_PHASE:-}" = "Succeeded" ]; then
             log_info "COO CSV: Succeeded"
+            # Same gate as Phase 4, for clusters that only get COO here
+            if oc get validatingadmissionpolicy authorize-cr-writes.observability.openshift.io &>/dev/null; then
+                log_warn "COO write-authorization policy found - granting it to the RHOAI service accounts"
+                run_cmd oc apply -f "$MANIFESTS_DIR/04-rhoai-config/coo-write-authorization.yaml"
+            fi
         else
             log_warn "COO CSV not Succeeded after ${TIMEOUT}s"
         fi

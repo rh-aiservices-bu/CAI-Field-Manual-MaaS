@@ -1,13 +1,16 @@
 ---
 title: "Running MaaS on OpenShift 5"
-description: Field notes from the first end-to-end MaaS install on OpenShift 5.0 — what carries over unchanged and the seven issues with workarounds.
+description: Field notes from an end-to-end MaaS install with RHOAI 3.6 on OpenShift 5.0 - what carries over unchanged and the six issues with workarounds.
 weight: 95
 ---
 
-What happens when you install Red Hat OpenShift AI MaaS on OpenShift 5, which blocks, and what to change. The guide's other phases are written against OpenShift 4.19+, and this page records the first end-to-end walkthrough on a 5.0 cluster.
+What happens when you install Red Hat OpenShift AI MaaS on OpenShift 5, which blocks, and what to change. The guide's other phases are written against OpenShift 4.19+, and this page records an end-to-end walkthrough on a 5.0 cluster.
 
 > [!IMPORTANT]
-> This guide is not a replacement for the official Red Hat OpenShift AI MaaS documentation ([3.5](https://docs.redhat.com/en/documentation/red_hat_openshift_ai_self-managed/3.5/html/govern_llm_access_with_models-as-a-service/index) | [3.4](https://docs.redhat.com/en/documentation/red_hat_openshift_ai_self-managed/3.4/html/govern_llm_access_with_models-as-a-service/index)). OpenShift 5.0 does not appear in the [RHOAI 3.x supported configurations matrix](https://access.redhat.com/articles/rhoai-supported-configs-3.x) at the time of writing, so treat everything here as field notes, not a support statement.
+> **Only RHOAI 3.6 is supported and tested on OpenShift 5.** RHOAI 3.4 and 3.5 are not supported on OpenShift 5. The OpenShift 5 operator index still lists `stable-3.4` and `stable-3.5` channels, so do not pick them. `scripts/setup-maas.sh` installs 3.6 by default and warns if you ask for an older version on OpenShift 5.
+
+> [!IMPORTANT]
+> This guide is not a replacement for the official [Red Hat OpenShift AI documentation](https://docs.redhat.com/en/documentation/red_hat_openshift_ai_self-managed). Check the [RHOAI 3.x supported configurations matrix](https://access.redhat.com/articles/rhoai-supported-configs-3.x) for the support statement, and treat this page as field notes.
 
 > [!TIP]
 > All file paths and `oc apply` commands in this guide are relative to the [CAI-Field-Manual-MaaS](https://github.com/rh-aiservices-bu/CAI-Field-Manual-MaaS) repository root. Make sure you have cloned it and are working from its root directory (see [Getting Started]({{< relref "maas#getting-started" >}})).
@@ -16,26 +19,37 @@ What happens when you install Red Hat OpenShift AI MaaS on OpenShift 5, which bl
 
 | Property | Value |
 | --- | --- |
-| OpenShift | 5.0.0-rc.7 (Kubernetes v1.36.5, RHCOS 10.2, cri-o 1.36.6) |
-| Platform | BareMetal, 3 nodes, every node `control-plane,master,worker` |
-| Node IPs | `10.10.10.10`, `10.10.10.11`, `10.10.10.12` (consecutive, which matters for [Issue 5](#issue-5)) |
+| OpenShift | 5.0.6 (Kubernetes v1.36.7, RHCOS 10.2, cri-o 1.36.9) |
+| Platform | None, single node (`control-plane,master,worker`) |
+| Node IP | `10.10.10.10` |
 | GPU | None, so the CPU-only `simulator` model |
 | Storage | ODF, default StorageClass `ocs-external-storagecluster-ceph-rbd` |
-| Pre-installed | Red Hat Connectivity Link 1.4.2, Service Mesh 3 operator 3.5.0 (Istio 1.31.1), cert-manager, COO, Tempo, GitOps |
+| Pre-installed | cert-manager 1.21.1, Cluster Observability Operator 1.5.8, OpenShift Virtualization, ODF, Lightspeed |
+| Catalog | Only the official `redhat-operator-index:v5.0`, no snapshot catalogs |
 
-This was a shared workshop cluster rather than a clean one, which surfaced [Issue 4](#issue-4). A clean OpenShift 5 cluster hits Issues 1, 2, 3 and 5 only.
+> [!NOTE]
+> A single node allows 250 pods by default, and this cluster was already at 232 before the install. RHOAI 3.6 with MaaS adds about 75 more. Raise the limit with a `KubeletConfig` before you start. The node reboots once to apply it (about 8 minutes here):
+>
+> ```bash
+> cat <<'EOF' | oc apply -f -
+> apiVersion: machineconfiguration.openshift.io/v1
+> kind: KubeletConfig
+> metadata:
+>   name: set-max-pods-500
+> spec:
+>   machineConfigPoolSelector:
+>     matchLabels:
+>       pools.operator.machineconfiguration.openshift.io/master: ""
+>   kubeletConfig:
+>     maxPods: 500
+> EOF
+> ```
 
 ## Outcome
 
-MaaS runs on OpenShift 5. After working around the issues below, the full verification suite passed: 15 of 15 end-to-end checks, including inference, authentication enforcement and rate limiting.
+MaaS runs on OpenShift 5 with RHOAI 3.6.0. After working around the issues below, the full verification suite passed: 15 of 15 end-to-end checks, including inference, authentication enforcement and rate limiting.
 
-Nothing in the MaaS data path needed changing. Every problem was either operator packaging ([Issue 1](#issue-1), [Issue 2](#issue-2)) or a pre-existing assumption in this repo's own automation that OpenShift 5 happened to expose (Issues 3, 5 and 6). The automation in `scripts/setup-maas.sh` and `manifests/06-verification/verify.sh` now handles all of them.
-
-> [!WARNING]
-> Everything on this page is RHOAI **3.4.2** on OpenShift 5.0.0-rc.7. Newer RHOAI was not tested on that cluster, because the only catalog on it that carries RHOAI is a snapshot taken before 3.5 shipped. That is a property of the test cluster, not a statement about which RHOAI versions run on OpenShift 5. A later run on OpenShift 5.0.4 covered 3.6.0, see the note below.
-
-> [!NOTE]
-> **Update, December 2026.** RHOAI **3.6.0** was installed on OpenShift **5.0.4** (single node, no GPU) from the RHOAI nightly catalog, and the DataScienceCluster reached `Ready=True`. MaaS was **not** installed in that run. See the updates in [Issue 1](#issue-1) and [Issue 2](#issue-2).
+Nothing in the MaaS data path needed changing. Every problem was operator packaging ([Issue 1](#issue-1)), a RHOAI 3.6 or COO validation rule that is not specific to OpenShift 5 ([Issue 2](#issue-2), [Issue 3](#issue-3)), or the environment. `scripts/setup-maas.sh` handles all of them.
 
 ## What Works Unchanged
 
@@ -43,86 +57,22 @@ Verified on the cluster above before changing anything:
 
 | Area | Result |
 | --- | --- |
+| RHOAI in the catalog | The official `redhat-operators` index carries `rhods-operator`. `stable-3.6` and `stable-3.x` resolve to `rhods-operator.3.6.0`, so no extra catalog is needed. |
 | OLM v0 (`operators.coreos.com`) | Still present and working. `Subscription`, `CSV`, `InstallPlan` and `OperatorGroup` all behave as on 4.x, so every subscription manifest in `manifests/01-prerequisites/` stays valid. OLM v1 (`olm.operatorframework.io`) exists alongside it but is not needed. |
-| Gateway API | `gateway.networking.k8s.io` is **v1 only**. `v1beta1` is gone, including for `ReferenceGrant`. The manifests in this repo already use `v1` everywhere, so nothing had to change. |
-| `openshift-default` GatewayClass | Still backed by Istio. The controller name `openshift.io/gateway-controller/v1` is unchanged, `istiod-openshift-gateway` runs in `openshift-ingress`, and the gateway pod is still an `istio-proxy` container. This matters because Kuadrant attaches its policies through Istio EnvoyFilters. |
-| Kuadrant policy attachment | Works. The RHCL operator ships `ISTIO_GATEWAY_CONTROLLER_NAMES=openshift.io/gateway-controller/v1`, and `AuthPolicy` / `RateLimitPolicy` produce the expected `kuadrant-auth-*`, `kuadrant-ratelimiting-*` and `kuadrant-*` EnvoyFilters. |
-| SecurityContextConstraints | The 28 default SCCs are still present. Nothing in this guide needed an SCC change. |
+| Gateway API | `gateway.networking.k8s.io` v1 is the storage version. `v1beta1` is still served, and `ReferenceGrant` is still stored as `v1beta1`. The manifests in this repo use `v1` everywhere, so nothing had to change. |
+| `openshift-default` GatewayClass | Still backed by Istio. The controller name `openshift.io/gateway-controller/v1` is unchanged, `istiod-openshift-gateway` (Istio 1.30.5) runs in `openshift-ingress`, and the gateway pod is still an `istio-proxy` container. There is no Service Mesh operator CSV: the ingress operator manages Istio itself. |
+| Kuadrant policy attachment | Works. `AuthPolicy` and `RateLimitPolicy` produce the expected `kuadrant-auth-*`, `kuadrant-ratelimiting-*` and `kuadrant-*` EnvoyFilters in `openshift-ingress`. |
+| SecurityContextConstraints | The 27 default SCCs are present. Nothing in this guide needed an SCC change. |
 | Deprecated APIs | `oc get apirequestcounts` reports no in-use API with a `removedInRelease` set, so nothing this guide applies is on a removal path. |
-| Operator installs | RHOAI 3.4.2, Leader Worker Set 1.0.1 and cert-manager 1.20.1 all reach `Succeeded` on 5.0.0-rc.7. |
+| Operator installs | RHOAI 3.6.0, Red Hat Connectivity Link 1.5.3, Leader Worker Set 1.0.1 and cert-manager 1.21.1 all reach `Succeeded`. |
 
-## Issue 1: The RHOAI Operator Is Not in the OpenShift 5 Catalog {#issue-1}
+## Issue 1: The RHCL Channel `stable` Does Not Exist {#issue-1}
 
-Tracked as [RHOAIENG-102811](https://redhat.atlassian.net/browse/RHOAIENG-102811).
-
-> [!IMPORTANT]
-> **Tested on RHOAI 3.4.2 only.** GA RHOAI 3.5 could not be tested on this cluster, because its catalog snapshot publishes no 3.5 channel. Newer OpenShift 5 clusters do get one, see the note below.
-
-> [!NOTE]
-> **Update, December 2026 (OpenShift 5.0.4).** The `redhat-operator-index:v5.0` now carries `rhods-operator`. `stable-3.x` and `stable-3.5` resolve to `rhods-operator.3.5.5`, and `stable-3.4` to `3.4.6`. RHOAI 3.6 is only on `beta` (`3.6.0-ea.2`) in that index at the time of writing; `stable-3.6` should appear once 3.6 ships there, so read the channel list off your own cluster instead of trusting this snapshot. The ticket moved to [RHAI-135704](https://redhat.atlassian.net/browse/RHAI-135704).
->
-> No `rhods-operator` bundle sets `olm.maxOpenShiftVersion`, so OLM does not cap 3.4, 3.5 or 3.6 below OpenShift 5, and 3.5 does install there. RHOAI enablement for OpenShift 5 is tracked in [RHAISTRAT-3849](https://redhat.atlassian.net/browse/RHAISTRAT-3849). The release gates that run on OpenShift 5.0.3 use RHOAI 3.6, the MaaS smoke suite included, so 3.6 is the version to prefer on OpenShift 5.
+Tracked as [RHAI-151181](https://redhat.atlassian.net/browse/RHAI-151181). Worked around automatically, see below.
 
 ### Symptoms
 
-The RHOAI `Subscription` is created and then nothing happens. No `InstallPlan`, no CSV, and no error that names the cause.
-
-### Diagnosis
-
-On OpenShift 5 the `redhat-operators` CatalogSource points at the 5.0 index, which does not carry the `rhods-operator` package at all:
-
-```bash
-oc get catalogsource redhat-operators -n openshift-marketplace -o jsonpath='{.spec.image}{"\n"}'
-# registry.redhat.io/redhat/redhat-operator-index:v5.0
-
-oc get packagemanifest -n openshift-marketplace -l catalog=redhat-operators \
-  -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}' | grep -icE 'rhods|rhoai|opendatahub'
-# 0
-```
-
-That index carries 129 packages and none of them is RHOAI. cert-manager, `leader-worker-set` and `metallb-operator` are all there, so the gap is specific to RHOAI.
-
-> [!NOTE]
-> The OLM v1 `ClusterCatalog` named `openshift-redhat-operators` uses the same `v5.0` index image, so switching to OLM v1 does not help.
-
-### Workaround
-
-Subscribe from a catalog that does publish RHOAI. On RHPDS workshop clusters a snapshot of the 4.22 index is already present:
-
-```bash
-oc get packagemanifest -n openshift-marketplace --field-selector metadata.name=rhods-operator \
-  -o jsonpath='{range .items[*]}{.status.catalogSource}{" default="}{.status.defaultChannel}{"\n"}{end}'
-# redhat-operators-v422 default=stable-3.x
-
-oc patch subscription rhods-operator -n redhat-ods-operator --type=merge \
-  -p '{"spec":{"source":"redhat-operators-v422","channel":"stable-3.x"}}'
-```
-
-`scripts/setup-maas.sh` now does this automatically: it looks up which catalog actually publishes each package and repoints the `Subscription` if the one in the manifest cannot resolve. Use `--catalog-source <name>` to prefer a specific catalog; the installer still falls back, with a warning, if that catalog does not carry the package.
-
-That snapshot is pinned to a date (`v4.22_2026_08_03` on the cluster used here), so what it offers depends on when it was taken. On this one:
-
-```bash
-oc get packagemanifest -n openshift-marketplace --field-selector metadata.name=rhods-operator \
-  -o jsonpath='{range .items[*]}{range .status.channels[*]}{.name}{" -> "}{.currentCSV}{"\n"}{end}{end}'
-# stable-3.x -> rhods-operator.3.4.2   <- default
-# stable-3.4 -> rhods-operator.3.4.2
-# stable-3.3 -> rhods-operator.3.3.4
-# beta       -> rhods-operator.3.5.0-ea.2
-```
-
-There is no `stable-3.5` channel, because the snapshot predates 3.5 GA. `stable-3.x` therefore still resolves to 3.4.2, which causes [Issue 3](#issue-3).
-
-> [!NOTE]
-> `beta` does carry `3.5.0-ea.2`, so a 3.5 code path can be exercised with `--rhoai-version 3.5` once the Subscription is pointed at that channel. It is a pre-GA build, so treat failures there with suspicion. A newer snapshot, or the official index once it carries RHOAI for OpenShift 5, is the better route to a GA 3.5.
-
-## Issue 2: The RHCL Channel `stable` Does Not Exist {#issue-2}
-
-Tracked as [RHOAIENG-102811](https://redhat.atlassian.net/browse/RHOAIENG-102811). Same root cause as Issue 1: what the OpenShift 5 index publishes. Worked around automatically, see below.
-
-### Symptoms
-
-The Red Hat Connectivity Link `Subscription` never resolves. Same silent symptom as Issue 1: no `InstallPlan`, no CSV.
+The Red Hat Connectivity Link `Subscription` never resolves: no `InstallPlan`, no CSV. Worse, OLM resolves all Subscriptions in a namespace together, so an RHCL Subscription on `stable` in `openshift-operators` also blocks every other operator there, and their conditions show only the RHCL error.
 
 ### Diagnosis
 
@@ -132,13 +82,10 @@ The guide and the official docs subscribe RHCL with `channel: stable`. The OpenS
 oc get packagemanifest -n openshift-marketplace -l catalog=redhat-operators \
   --field-selector metadata.name=rhcl-operator \
   -o jsonpath='{.status.defaultChannel}{" | "}{range .status.channels[*]}{.name}{"="}{.currentCSV}{" "}{end}{"\n"}'
-# stable-1.5 | stable-1.5=rhcl-operator.v1.5.0
+# stable-1.5 | stable-1.5=rhcl-operator.v1.5.3
 ```
 
-Only `stable-1.5` is published, pointing at RHCL 1.5.0. For comparison, the 4.22 snapshot on the same cluster still has `stable` at `rhcl-operator.v1.4.2`, so this is a channel rename between the two indexes.
-
-> [!WARNING]
-> **Update, December 2026 (OpenShift 5.0.4).** Still only `stable-1.5`, now at `rhcl-operator.v1.5.1`. The failing Subscription is worse than it looks: OLM resolves all Subscriptions in a namespace together, so an RHCL Subscription on `stable` in `openshift-operators` also blocks every other operator there (OpenTelemetry never installed, External Secrets could not upgrade), and their conditions show only the RHCL error. Tracked as [RHAI-151181](https://redhat.atlassian.net/browse/RHAI-151181).
+Only `stable-1.5` is published, pointing at RHCL 1.5.3.
 
 ### Workaround
 
@@ -149,82 +96,92 @@ oc patch subscription rhcl-operator -n openshift-operators --type=merge \
   -p '{"spec":{"channel":"stable-1.5"}}'
 ```
 
-That installs RHCL 1.5.0. The manifests in this repo are written against 1.4.2, which is what [Multi-Tenancy]({{< relref "maas/reference/multi-tenancy" >}}) needs for the gateway-scoped AuthPolicy, and 1.5.0 is covered separately in [Running MaaS with RHCL 1.5]({{< relref "maas/rhcl-15" >}}).
+`scripts/setup-maas.sh` does this automatically. It looks for a catalog that publishes the channel the manifest asks for, and when no catalog offers it, it falls back to the default channel and warns:
 
-`scripts/setup-maas.sh` therefore looks for a catalog that publishes the channel the manifest asks for **before** falling back to any catalog's default channel. On a cluster that also carries the 4.22 snapshot, RHCL resolves to `redhat-operators-v422` / `stable` and stays on 1.4.2. `redhat-operators` wins ties, so a snapshot catalog never shadows the official index for an operator both of them publish. Only when no catalog offers the requested channel does the installer fall back to a default, and it warns when it does.
+```text
+[WARN]   rhcl-operator: redhat-operators/stable is not published here - repointing to redhat-operators/stable-1.5
+```
 
-> [!NOTE]
-> On a cluster carrying only the 5.0 index, `stable-1.5` is the single option and you get RHCL 1.5.0. That was validated on OpenShift 4.21 with RHOAI 3.5.2, not on OpenShift 5, see [Running MaaS with RHCL 1.5]({{< relref "maas/rhcl-15" >}}).
+RHCL 1.5 is a single operator that also runs Authorino and Limitador. See [Running MaaS with RHCL 1.5]({{< relref "maas/rhcl-15" >}}) for what changes. One of those changes showed up here: after RHCL 1.5 adopts the Authorino Service, the `service.beta.openshift.io/serving-cert-secret-name` annotation is gone, the TLS Secret is never created, and `Kuadrant` stays `Ready=False` with `AuthorinoNotReady` ([RHOAIENG-103136](https://redhat.atlassian.net/browse/RHOAIENG-103136)). `setup-maas.sh` re-applies the annotation in Phase 3, and `Kuadrant` then reaches `Ready=True`.
 
-## Issue 3: The Installer Assumes 3.5 While the Catalog Gives 3.4 {#issue-3}
+## Issue 2: The OdhDashboardConfig Is Rejected on RHOAI 3.6 {#issue-2}
 
-Tracked as [RHOAIENG-102811](https://redhat.atlassian.net/browse/RHOAIENG-102811). The version mismatch is a consequence of the channel gap. Fixed in this repo's installer, see below.
+Tracked as [RHAI-151180](https://redhat.atlassian.net/browse/RHAI-151180). Not specific to OpenShift 5: it hits any RHOAI 3.6 install. Fixed in this repo, see below.
 
 ### Symptoms
 
-`setup-maas.sh` reports RHOAI 3.5 during preflight, but the CSV that lands is 3.4.2:
+`setup-maas.sh` stops in Phase 4 when it applies the dashboard config:
 
-```bash
-# Phase 0
-[INFO]   RHOAI version:      3.5 (3.5+: true)
-[INFO]   maas-api namespace: redhat-ai-gateway-infra
-
-# Summary, same run
-[INFO] RHOAI version: 3.4.2
+```text
+The OdhDashboardConfig "odh-dashboard-config" is invalid: spec.dashboardConfig: Invalid value: "object":
+no such key: externalModels evaluating rule: DEPRECATED: spec.dashboardConfig.externalModels must be removed or left unchanged.
 ```
 
 ### Diagnosis
 
-With no RHOAI installed, the script defaults to 3.5, which sets `IS_35_PLUS=true` and selects the 3.5 namespace and DSC layout. The version is detected once in Phase 0, before the operator exists, and never re-read afterwards. Because the only usable channel resolves to 3.4.2 ([Issue 1](#issue-1)), the run then applies the 3.5 DSC path (`aigateway.modelsAsAService`) against a 3.4 operator.
-
-The failure mode is quiet, and which command you use decides whether you get any hint at all. On RHOAI 3.4.2 the `DataScienceCluster` CRD has no `aigateway` component in either schema version and does not set `x-kubernetes-preserve-unknown-fields`, so the API server prunes the field. It is never stored.
-
-`oc patch` does warn. `oc apply`, which is what the installer and the docs use, does not:
-
-```bash
-$ oc patch datasciencecluster default-dsc --type=merge --dry-run=server \
-    -p '{"spec":{"components":{"aigateway":{"modelsAsAService":{"managementState":"Managed"}}}}}'
-Warning: unknown field "spec.components.aigateway"
-datasciencecluster.../default-dsc patched (no change)
-
-$ oc apply --dry-run=server -f dsc-with-aigateway.yaml
-datasciencecluster.../default-dsc configured (server dry run)
-```
-
-So with `oc apply` the field is dropped with no warning, the command reports success, and the stored DSC comes back without it. MaaS is simply never enabled.
-
-```bash
-oc get crd datascienceclusters.datasciencecluster.opendatahub.io -o json | python3 -c "
-import json,sys
-d=json.load(sys.stdin)
-for v in d['spec']['versions']:
-    comps=v['schema']['openAPIV3Schema']['properties']['spec']['properties']['components']['properties']
-    print(v['name'], '->', sorted(comps.keys()))
-"
-```
-
-On 3.4.2 neither schema version lists `aigateway`, while `kserve` exposes `modelsAsService`:
+RHOAI 3.6 deprecates `dashboardConfig.externalModels` with this validation rule:
 
 ```text
-v1 -> ['codeflare', 'dashboard', ..., 'kserve', ...]
-v2 -> ['aipipelines', 'dashboard', ..., 'kserve', ...]
+!has(self.externalModels) || self.externalModels == oldSelf.externalModels
 ```
 
-This is not specific to OpenShift 5. Any cluster whose `stable-3.x` channel has not moved to 3.5 hits the same thing.
+The rule does not check that `oldSelf` has the key. The operator creates the `OdhDashboardConfig` without `externalModels`, so any update that sets it fails to evaluate, and the API server rejects the whole object. None of the other flags (`modelAsService`, `genAiStudio`, `observabilityDashboard`) get applied either.
 
 ### Workaround
 
-Pin the version explicitly so the code path matches what the catalog will give you:
+On RHOAI 3.6, apply the manifest without `externalModels`:
 
 ```bash
-./scripts/setup-maas.sh --rhoai-version 3.4
+oc apply -f manifests/04-rhoai-config/odh-dashboard-config-36.yaml
 ```
 
-`setup-maas.sh` now also re-reads the installed version from the CSV after Phase 1 and again at the start of Phase 4, and switches the code path with a warning if it differs from what was requested.
+`setup-maas.sh` picks that manifest automatically on 3.6.
+
+## Issue 3: The Cluster Observability Operator Blocks RHOAI Monitoring Objects {#issue-3}
+
+Not specific to OpenShift 5: it follows the COO version. Not yet tracked in Jira at the time of writing. Worked around in this repo, see below.
+
+### Symptoms
+
+The `DataScienceCluster` never becomes Ready. `KserveReady` stays `False` with `DeployFailed`, and `AIPipelinesReady` reports `MonitoringReconcileFailed`. The operator log shows denials for the `dashboard-2-llm-d-traffic-admin` PersesDashboard and the `data-science-pipelines-operator-rhoai-service-monitor` ServiceMonitor, like this one:
+
+```text
+servicemonitors.monitoring.rhobs "..." is forbidden: ValidatingAdmissionPolicy 'authorize-cr-writes.observability.openshift.io'
+with binding 'authorize-cr-writes.observability.openshift.io' denied request: COO requires create permission on
+servicemonitors.authorization.observability.openshift.io in namespace "redhat-ods-monitoring"
+```
+
+### Diagnosis
+
+COO 1.5.8 ships a `ValidatingAdmissionPolicy` named `authorize-cr-writes.observability.openshift.io` in `Deny` mode. It gates every write to Perses objects (`perses`, `persesdatasources`, `persesdashboards`) and to `monitoring.rhobs` objects such as `servicemonitors` and `monitoringstacks`. The writer needs `create`, `update` or `delete` on a matching virtual resource in the `authorization.observability.openshift.io` API group. That group is not discoverable, so `oc auth can-i` warns and says no even when the permission is there.
+
+The RHOAI 3.6.0 operator does not have that permission. KServe fails on its `PersesDashboard` and never applies its serving config, and AI Pipelines fails on its `ServiceMonitor`. OpenShift Virtualization's own `PersesDashboard` is denied the same way on this cluster, so this is not a RHOAI-only problem.
+
+```bash
+oc get validatingadmissionpolicy authorize-cr-writes.observability.openshift.io \
+  -o jsonpath='{.spec.validationActions}{"\n"}'
+# ["Deny"]
+```
+
+### Workaround
+
+Grant the virtual permissions to the RHOAI service accounts:
+
+```bash
+oc apply -f manifests/04-rhoai-config/coo-write-authorization.yaml
+```
+
+The manifest is a `ClusterRole` with `create`, `update` and `delete` on `authorization.observability.openshift.io`, bound to the service account groups of `redhat-ods-operator` and `redhat-ods-applications`. KServe reconciled within five minutes. AI Pipelines kept its old failed condition until it was nudged:
+
+```bash
+oc annotate aipipelines default-aipipelines reconcile-nudge="$(date +%s)" --overwrite
+```
+
+The DSC was `Ready=True` about 20 seconds later. `setup-maas.sh` applies the manifest in Phase 4 and Phase 7 whenever the policy exists, so a fresh install does not hit this.
 
 ## Issue 4: An Existing Kuadrant Instance in Another Namespace {#issue-4}
 
-[RHOAIENG-102811](https://redhat.atlassian.net/browse/RHOAIENG-102811) covers the OpenShift 5 findings overall. This one is environmental rather than a product defect, and the installer handles it, see below.
+This one is environmental rather than a product defect, and the installer handles it, see below.
 
 Only applies to clusters that already run RHCL for something else. Skip on a clean cluster.
 
@@ -237,7 +194,7 @@ MaaS expects `Kuadrant`, `Authorino` and `Limitador` in `kuadrant-system`. A clu
 The RHCL operator supports `AllNamespaces` install mode only, and runs with an empty `OPERATOR_NAMESPACE`:
 
 ```bash
-oc get csv rhcl-operator.v1.4.2 -n <operator-ns> \
+oc get csv rhcl-operator.v1.5.3 -n <operator-ns> \
   -o jsonpath='{range .spec.installModes[*]}{.type}={.supported}{" "}{end}{"\n"}'
 # OwnNamespace=false SingleNamespace=false MultiNamespace=false AllNamespaces=true
 ```
@@ -258,7 +215,7 @@ oc delete kuadrant <name> -n <their-namespace>
 > [!WARNING]
 > If the existing instance is managed by GitOps, deletions get reverted. Argo CD applications with `syncPolicy.automated.selfHeal: true` restore the CR within minutes, and an app-of-apps pattern also restores any change you make to the child application. Suspend automated sync on the parent and the child first, then delete.
 
-`setup-maas.sh` now detects an operator already subscribed from a different namespace, skips creating a duplicate `Subscription`, and waits for the CSV in the namespace where the operator actually lives instead of the one the manifest expects.
+`setup-maas.sh` detects an operator already subscribed from a different namespace, skips creating a duplicate `Subscription`, and waits for the CSV in the namespace where the operator actually lives instead of the one the manifest expects.
 
 ## Issue 5: The MetalLB Pool Can Land on a Node IP {#issue-5}
 
@@ -283,7 +240,7 @@ MetalLB then advertises an address that a node already owns, and the two compete
 
 ### Workaround
 
-Never give MetalLB an address that belongs to a node. `setup-maas.sh` now collects every node `InternalIP` and skips all of them when choosing the pool address, failing with an explicit message if it cannot find a free one rather than picking a colliding address.
+Never give MetalLB an address that belongs to a node. `setup-maas.sh` collects every node `InternalIP` and skips all of them when choosing the pool address, failing with an explicit message if it cannot find a free one rather than picking a colliding address. On the single-node test cluster the pool got `10.10.10.11`.
 
 To check an existing install:
 
@@ -293,58 +250,7 @@ oc get nodes -o jsonpath='{.items[*].status.addresses[?(@.type=="InternalIP")].a
   && echo "COLLISION: gateway address is a node IP" || echo "OK"
 ```
 
-## Issue 6: verify.sh Inference Checks Fail on RHOAI 3.4 {#issue-6}
-
-Not a product issue: this was a bug in this repo's own `verify.sh`, fixed in ([#203](https://github.com/rh-aiservices-bu/rhoai-maas-guide/pull/203)).
-
-### Symptoms
-
-`verify.sh` reports the platform healthy but three checks fail, and every failure is HTTP 404:
-
-```text
-[FAIL] Inference returned HTTP 404 (expected 200)
-[FAIL] Unauthenticated request returned HTTP 404 (expected 401/403)
-[FAIL] Invalid token returned HTTP 404 (expected 401/403)
-[WARN] No 429 responses in 16 requests.
-```
-
-A 404 on the unauthenticated request is the giveaway. If authentication were the problem the gateway would answer 401 or 403. A 404 means no route matched at all, so the request never reached the auth filter.
-
-### Diagnosis
-
-The two RHOAI releases expose inference differently.
-
-On 3.5 the gateway serves `/v1/chat/completions` at the root and picks the backend from the `model` field in the request body (body-based routing). On 3.4 there is no root route. Each model is reachable only under its own path prefix, and no body-based routing EnvoyFilter exists:
-
-```bash
-oc get httproute -n llm -o jsonpath='{range .items[0].spec.rules[*]}{range .matches[*]}{.path.value}{"\n"}{end}{end}'
-# /llm/facebook-opt-125m-simulated/v1/completions
-# /llm/facebook-opt-125m-simulated/v1/chat/completions
-# /llm/facebook-opt-125m-simulated/v1/responses
-# /llm/facebook-opt-125m-simulated
-```
-
-`verify.sh` built the inference URL from the gateway base, which resolves to `https://maas.<domain>/v1/chat/completions`. That path only exists on 3.5. The models listing passed because `/v1/models` **is** served at the root by `maas-api-route`, which is what made the failure look like an auth or timing problem rather than a routing one.
-
-### Workaround
-
-Use the per-model URL that the API already returns in the listing:
-
-```bash
-MODEL_URL=$(curl -sk "https://maas.${CLUSTER_DOMAIN}/maas-api/v1/models" \
-  -H "Authorization: Bearer ${API_KEY}" | jq -r '.data[0].url')
-
-curl -sk "${MODEL_URL}/v1/chat/completions" \
-  -H "Authorization: Bearer ${API_KEY}" -H 'Content-Type: application/json' \
-  -d '{"model":"facebook/opt-125m","messages":[{"role":"user","content":"hi"}],"max_tokens":10}'
-```
-
-`verify.sh` now reads `.data[0].url` from the listing and falls back to the gateway root when the listing does not provide one, so it is correct on both 3.4 and 3.5. With that change the same cluster reports 15 of 15 passing.
-
-> [!NOTE]
-> Expect a short window right after deploying a model where requests still return 404 while Envoy picks up the new route. It clears on its own in about two minutes.
-
-## Issue 7: The Gateway HPA Sits at Maximum Replicas {#issue-7}
+## Issue 6: The Gateway HPA Sits at Maximum Replicas {#issue-6}
 
 Tracked upstream as [RHOAIENG-71755](https://redhat.atlassian.net/browse/RHOAIENG-71755) (gateway resource workaround, now in review) and [RHOAIENG-68589](https://redhat.atlassian.net/browse/RHOAIENG-68589) (gateway OOMKill). Worked around in this repo, see below.
 
@@ -352,7 +258,7 @@ Not specific to OpenShift 5, but easy to miss and expensive on a small cluster.
 
 ### Symptoms
 
-The MaaS gateway runs at its replica ceiling with no traffic to justify it:
+With a low CPU request, the MaaS gateway runs at its replica ceiling with no traffic to justify it:
 
 ```bash
 oc get hpa maas-default-gateway-openshift-default -n openshift-ingress
@@ -360,23 +266,15 @@ oc get hpa maas-default-gateway-openshift-default -n openshift-ingress
 # cpu: 186%/80%   2         10        10
 ```
 
-Ten gateway pods, each with a 2Gi memory limit, on a three node cluster.
+Ten gateway pods, each with a 2Gi memory limit.
 
 ### Diagnosis
 
-The gateway HPA scales on CPU utilization measured against the container's CPU **request**. `manifests/02-platform-config/gateway-resources.yaml` sets that request to `100m`, so the 80% target is 80 millicores. A gateway running the Kuadrant Wasm filters idles well above that:
-
-```bash
-oc adm top pods -n openshift-ingress | grep maas-default-gateway
-# ... 145m   404Mi
-# ... 271m   419Mi
-```
-
-Observed usage of 145m to 271m against an 80m threshold means the HPA scales up until it hits `maxReplicas` and stays there. Memory is not the constraint: the pods use around 400Mi of the 2Gi limit.
+The gateway HPA scales on CPU utilization measured against the container's CPU **request**. With a `100m` request the 80% target is 80 millicores, and a gateway running the Kuadrant Wasm filters can idle above that. The HPA then scales up until it hits `maxReplicas` and stays there.
 
 ### Workaround
 
-Give the HPA a realistic baseline by raising the CPU **request**. `manifests/02-platform-config/gateway-resources.yaml` now ships `cpu: 500m` instead of `100m`, so a fresh install gets this by default. The Gateway picks it up through `spec.infrastructure.parametersRef`, so no Deployment patch is needed.
+Give the HPA a realistic baseline by raising the CPU **request**. `manifests/02-platform-config/gateway-resources.yaml` ships `cpu: 500m` instead of `100m`, so a fresh install gets this by default. The Gateway picks it up through `spec.infrastructure.parametersRef`, so no Deployment patch is needed.
 
 For a cluster already installed, re-apply the ConfigMap:
 
@@ -388,49 +286,53 @@ oc get deployment maas-default-gateway-openshift-default -n openshift-ingress \
   -o jsonpath='{.spec.template.spec.containers[0].resources.requests.cpu}{"\n"}'
 ```
 
-Measured on the cluster used here: the request went from `100m` to `500m`, and the gateway dropped from 10 replicas back to `minReplicas: 2` within ten seconds, with the health endpoint still returning HTTP 200.
+Measured on the test cluster with the shipped default: request `500m`, the HPA at `cpu: 1%/80%` with 1 replica, and the gateway using about 5m CPU and 350Mi memory.
 
 > [!NOTE]
 > The gateway still spikes above the threshold while it compiles the Wasm filters at startup, so you may briefly see it scale up after a rollout. That is the HPA doing its job. The problem being fixed here is it never scaling back *down*.
 
-Keep the 2Gi memory limit. That is the [RHOAIENG-68589](https://redhat.atlassian.net/browse/RHOAIENG-68589) workaround and it is still required: the gateway container defaults to 1Gi, and this cluster confirmed the default is unchanged on OpenShift 5 with Service Mesh 3.5.0 and Istio 1.31.1.
+Keep the 2Gi memory limit. That is the [RHOAIENG-68589](https://redhat.atlassian.net/browse/RHOAIENG-68589) workaround and it is still required: the gateway container defaults to 1Gi.
 
 ## Verification Results
 
-Measured on the cluster described above, RHOAI 3.4.2, after applying the workarounds.
+Measured on the cluster described above, RHOAI 3.6.0, after applying the workarounds.
 
 | Check | Result | Detail |
 | --- | --- | --- |
-| `verify.sh` end-to-end | 15 / 15 | Includes inference HTTP 200, unauthenticated 401, invalid token 401, rate limiting 3 allowed and 13 limited out of 16 |
-| Gateway address | PASS | MetalLB assigned `10.10.10.13`, which is not any node address |
+| `verify.sh` end-to-end | 15 / 15 | Includes inference HTTP 200, unauthenticated 401, invalid token 401, rate limiting 1 allowed and 15 limited out of 16 |
+| Independent inference | PASS | API key on `simulator-free`, model `facebook/opt-125m` listed, chat completion HTTP 200 |
+| Gateway address | PASS | MetalLB assigned `10.10.10.11`, which is not the node address |
 | Gateway memory and restarts | PASS | 2Gi limit, 0 restarts, no OOMKill |
 | Console and OAuth | PASS | HTTP 200, so no MetalLB collision |
-| RHOAI dashboard | PASS | HTTP 301 to login |
+| RHOAI dashboard | PASS | HTTP 301, then the OAuth login page |
 | `llm` namespace labels | PASS | `dashboard`, `gateway-access` and `generated-namespace` all present |
-| RHCL | PASS | 1.4.2, `Succeeded`, Automatic approval |
-| Model storage init | PASS | No pods stuck in `Init`, no Xet hang |
-| MaaS CRDs | PASS | `maasmodelrefs`, `maasauthpolicies`, `maassubscriptions` registered |
+| RHCL | PASS | 1.5.3, `Succeeded`, channel `stable-1.5` |
+| Model storage init | PASS | No pods stuck in `Init` |
+| MaaS CRDs | PASS | `maasmodelrefs`, `maasauthpolicies`, `maassubscriptions`, `externalmodels` and the tenant CRDs registered |
 | Health endpoint | PASS | Returns `{"status":"healthy"}` |
-| DSC readiness | PASS | `ModelsAsServiceReady=True`, `postgres`, `maas-api`, `maas-controller` and `authorino` each at 1 replica |
+| DSC readiness | PASS | `Ready=True`, `ModelsAsAServiceReady=True`, `postgres`, `maas-api` (in `redhat-ai-gateway-infra`), `maas-controller` and `authorino` each at 1 replica |
 
 ### Operator Versions
 
 | Operator | Version |
 | --- | --- |
-| RHOAI | 3.4.2 |
-| Red Hat Connectivity Link | 1.4.2 |
-| cert-manager | 1.20.1 |
+| RHOAI | 3.6.0 (`stable-3.6`) |
+| Red Hat Connectivity Link | 1.5.3 (`stable-1.5`) |
+| cert-manager | 1.21.1 |
 | Leader Worker Set | 1.0.1 |
-| Service Mesh 3 (Istio) | 3.5.0 (Istio 1.31.1) |
+| Cluster Observability Operator | 1.5.8 |
+| Istio (ingress operator managed) | 1.30.5 |
 | MetalLB | 5.0.0 |
 
 ## Troubleshooting Quick Reference
 
 | Symptom | Cause |
 | --- | --- |
-| Subscription sits with no InstallPlan and no CSV | The channel or the package is not published in the catalog the Subscription targets. See [Issue 1](#issue-1) and [Issue 2](#issue-2). Run `oc get packagemanifest -n openshift-marketplace --field-selector metadata.name=<pkg>` to see which catalogs have it. |
-| `maas-api` never deploys, `ModelsAs(A)ServiceReady` stays `False` | A 3.5-shaped DSC was applied to a 3.4 operator and the API server pruned the unknown field. See [Issue 3](#issue-3). |
-| Console and OAuth stop answering after install | MetalLB is advertising an address that belongs to a node. See [Issue 5](#issue-5). |
-| Inference returns 404, including without credentials | Wrong inference URL for the RHOAI version, or Envoy has not yet synced a freshly deployed route. See [Issue 6](#issue-6). |
-| Gateway pods `CrashLoopBackOff` with exit code 137 | The 1Gi default memory limit. Apply the `maas-gateway-options` ConfigMap, see [Issue 7](#issue-7). |
+| Subscription sits with no InstallPlan and no CSV, and other operators in `openshift-operators` stop installing | The RHCL `stable` channel does not exist on OpenShift 5. See [Issue 1](#issue-1). Run `oc get packagemanifest -n openshift-marketplace --field-selector metadata.name=<pkg>` to see which channels a package has. |
+| `Kuadrant` stays `Ready=False` with `AuthorinoNotReady` | The Authorino Service lost its serving-cert annotation under RHCL 1.5. See [Issue 1](#issue-1). |
+| `OdhDashboardConfig ... is invalid: no such key: externalModels` | The 3.6 rule for the deprecated flag. Use `odh-dashboard-config-36.yaml`, see [Issue 2](#issue-2). |
+| `KserveReady=False` with `DeployFailed`, operator log shows `authorize-cr-writes.observability.openshift.io` denials | COO 1.5.8 admission policy. Apply `coo-write-authorization.yaml`, see [Issue 3](#issue-3). |
 | Two sets of Authorino and Limitador pods | More than one `Kuadrant` CR on the cluster. See [Issue 4](#issue-4). |
+| Console and OAuth stop answering after install | MetalLB is advertising an address that belongs to a node. See [Issue 5](#issue-5). |
+| Gateway pods `CrashLoopBackOff` with exit code 137 | The 1Gi default memory limit. Apply the `maas-gateway-options` ConfigMap, see [Issue 6](#issue-6). |
+| Pods stay `Pending` with `Too many pods` on a single node | The default 250-pod limit. Raise `maxPods`, see [Test Cluster](#test-cluster). |

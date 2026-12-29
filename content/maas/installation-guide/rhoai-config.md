@@ -49,9 +49,24 @@ oc wait --for=jsonpath='{.status.phase}'=Ready \
   dscinitialization/default-dsci --timeout=600s
 ```
 
+If the Cluster Observability Operator 1.5.8 or later is installed, its admission policy blocks the Perses dashboards and ServiceMonitors that RHOAI creates. KServe then never reaches Ready. Check for the policy, and if it exists, grant the RHOAI service accounts the permission it asks for:
+
+```sh
+oc get validatingadmissionpolicy authorize-cr-writes.observability.openshift.io \
+  && oc apply -f manifests/04-rhoai-config/coo-write-authorization.yaml
+```
+
 Create the Data Science Cluster:
 
-{{< variant version "3.5 3.6" >}}
+{{< variant version 3.6 >}}
+```sh
+oc apply -f manifests/04-rhoai-config/datasciencecluster-36.yaml
+```
+
+Enables MaaS via `aigateway.modelsAsAService: Managed`. The 3.6 manifest also sets `trainingoperator` to `Removed`, because the 3.6 webhook rejects the whole DSC when it is `Managed`.
+{{< /variant >}}
+
+{{< variant version 3.5 >}}
 ```sh
 oc apply -f manifests/04-rhoai-config/datasciencecluster.yaml
 ```
@@ -86,13 +101,24 @@ oc wait --for=jsonpath='{.status.phase}'=Ready \
 
 With the Data Science Cluster created we can now apply the dashboard configuration:
 
+{{< variant version 3.6 >}}
+```sh
+# Stage 2: Dashboard config (requires OdhDashboardConfig CRD to exist)
+oc apply -f manifests/04-rhoai-config/odh-dashboard-config-36.yaml
+```
+
+The 3.6 manifest leaves out `externalModels`. That flag is deprecated in 3.6, and its validation rule rejects the whole object when the operator created the CR first ([RHAI-151180](https://redhat.atlassian.net/browse/RHAI-151180)).
+{{< /variant >}}
+
+{{< variant version "3.4 3.5" >}}
 ```sh
 # Stage 2: Dashboard config (requires OdhDashboardConfig CRD to exist)
 oc apply -f manifests/04-rhoai-config/odh-dashboard-config.yaml
 ```
+{{< /variant >}}
 
 > [!NOTE]
-> On subsequent runs (CRDs already exist), `oc apply -k manifests/04-rhoai-config/` works in one shot. The kustomization includes the 3.5+ DSC by default - for RHOAI 3.4, apply the individual files as shown above.
+> On subsequent runs (CRDs already exist), `oc apply -k manifests/04-rhoai-config/` works in one shot. The kustomization includes the 3.5+ DSC by default - for RHOAI 3.4 and 3.6, apply the individual files as shown above.
 
 ## Verify
 
@@ -180,7 +206,7 @@ Verify the following flags are set:
 * `modelAsService: true` - enables the Models as a Service tab
 * `genAiStudio: true` - enables the GenAI Studio tab (requires `ogx` Managed on 3.5+ or `llamastackoperator` Managed on 3.4)
 * `observabilityDashboard: true` - enables the Observability tab (requires COO + monitoring configured)
-* `externalModels: true` - enables the **External models** tab under **AI hub > Models > Deployments** in the Dashboard, where administrators can view deployed external models, their providers, and connection details
+* `externalModels: true` (3.4 and 3.5 only) - enables the **External models** tab under **AI hub > Models > Deployments** in the Dashboard, where administrators can view deployed external models, their providers, and connection details
 
 > [!IMPORTANT]
 > The **External models** tab is a **Technology Preview** feature in RHOAI 3.5. Technology Preview features are not supported with Red Hat production service level agreements (SLAs) and might not be functionally complete. The external models functionality itself (CRDs, CLI, gateway routing) is fully supported (GA). For CLI-based external model management, see [Phase 8: External Models]({{< relref "/maas/external-models" >}}).
@@ -222,7 +248,10 @@ manifests/04-rhoai-config/
   dscinitialization.yaml         # DSCInitialization CR
   datasciencecluster.yaml        # DataScienceCluster CR (RHOAI 3.5+, aigateway path)
   datasciencecluster-34.yaml     # DataScienceCluster CR (RHOAI 3.4, kserve path)
+  datasciencecluster-36.yaml     # DataScienceCluster CR (RHOAI 3.6, trainingoperator Removed)
   odh-dashboard-config.yaml      # OdhDashboardConfig CR
+  odh-dashboard-config-36.yaml   # OdhDashboardConfig CR (RHOAI 3.6, no externalModels)
+  coo-write-authorization.yaml   # COO 1.5.8+ write permission for RHOAI
   hardwareprofile.yaml           # GPU HardwareProfile for proper GPU scheduling
 ```
 

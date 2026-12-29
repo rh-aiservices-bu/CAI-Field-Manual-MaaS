@@ -255,6 +255,6 @@ Do this on a test cluster first.
 ## Related
 
 - Field reports that triggered this validation: RHCL 1.5 with Red Hat OpenShift AI 3.5.2 MaaS for the GA MCP Gateway, with operator memory pressure and an EnvoyFilter/Wasm reconcile loop when using the MCP Gateway. The memory issue reproduced (Issue 2). The loop did not reproduce on this setup with one `Kuadrant` instance, nor after adding a second one.
-- [Running MaaS on OpenShift 5, Issue 2]({{< relref "maas/openshift5#issue-2" >}}): on OpenShift 5 only `stable-1.5` is published.
+- [Running MaaS on OpenShift 5, Issue 1]({{< relref "maas/openshift5#issue-1" >}}): on OpenShift 5 only `stable-1.5` is published.
 - [RHOAIENG-103137](https://redhat.atlassian.net/browse/RHOAIENG-103137): docs request for an RHCL 1.5 support statement with Red Hat OpenShift AI 3.5.x and for MaaS and the MCP Gateway on one cluster.
 - [RHOAIENG-98735](https://redhat.atlassian.net/browse/RHOAIENG-98735): MCP Gateway GA documentation, shipped with Red Hat OpenShift AI 3.6.

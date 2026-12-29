@@ -1,0 +1,28 @@
+# RHOAI 3.6+: same as odh-dashboard-config.yaml without externalModels.
+# 3.6 deprecates that flag, and its CEL rule rejects the WHOLE object with
+# "no such key: externalModels" when the operator created the CR first (RHAI-151180).
+apiVersion: opendatahub.io/v1alpha
+kind: OdhDashboardConfig
+metadata:
+  name: odh-dashboard-config
+  labels:
+    app.kubernetes.io/part-of: rhods-dashboard
+    app.opendatahub.io/rhods-dashboard: "true"
+  namespace: redhat-ods-applications
+spec:
+  dashboardConfig:
+    disableKServeMetrics: false
+    disableLMEval: false
+    disableModelCatalog: false
+    disableModelRegistry: false
+    disableTracking: false
+    genAiStudio: true
+    modelAsService: true
+    observabilityDashboard: true
+  hardwareProfileOrder: []
+  notebookController:
+    enabled: true
+    notebookNamespace: rhods-notebooks
+    pvcSize: 20Gi
+  templateDisablement: []
+  templateOrder: []
