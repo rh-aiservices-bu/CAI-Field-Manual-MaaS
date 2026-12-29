@@ -1,0 +1,50 @@
+# Cluster Observability Operator 1.5.8 adds the ValidatingAdmissionPolicy
+# authorize-cr-writes.observability.openshift.io. It denies writes to Perses
+# objects and monitoring.rhobs ServiceMonitors/MonitoringStacks unless the
+# writer also has create/update/delete on a matching *virtual* resource in
+# authorization.observability.openshift.io. RHOAI 3.6.0 does not ship that
+# permission, so KServe stops at its PersesDashboards (no LLMInferenceService
+# configs, no serving runtimes) and AIPipelines cannot create its ServiceMonitor.
+#
+# This only grants COO's extra gate to the RHOAI service accounts. The real
+# objects are still governed by RHOAI's own RBAC. Apply only when the policy
+# exists (setup-maas.sh does that check).
+#
+# "*" also matches subresources, and RHOAI needs two of them: the AIPipelines
+# ServiceMonitor selects another namespace (servicemonitors/crossnamespace) and
+# uses bearerTokenFile (servicemonitors/bearertokenfile). Granting only the
+# plain resources still gets it denied.
+#
+# The binding covers every service account in the two RHOAI namespaces, because
+# several controllers write these objects (rhods-operator, kserve-module-
+# controller-manager, maas-controller) and more may with other components.
+# Only cluster admins can run pods there.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: rhoai-coo-write-authorization
+rules:
+  - apiGroups:
+      - authorization.observability.openshift.io
+    resources:
+      - "*"
+    verbs:
+      - create
+      - update
+      - delete
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: rhoai-coo-write-authorization
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: rhoai-coo-write-authorization
+subjects:
+  - apiGroup: rbac.authorization.k8s.io
+    kind: Group
+    name: system:serviceaccounts:redhat-ods-operator
+  - apiGroup: rbac.authorization.k8s.io
+    kind: Group
+    name: system:serviceaccounts:redhat-ods-applications

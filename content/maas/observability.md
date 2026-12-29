@@ -67,6 +67,28 @@ oc wait csv -n openshift-cluster-observability-operator \
   --for=jsonpath='{.status.phase}'=Succeeded --timeout=300s
 ```
 
+COO 1.5.8 and later add an admission policy that blocks the Perses dashboards and ServiceMonitors RHOAI creates. If the policy exists, grant RHOAI the permission it asks for:
+
+```sh
+oc get validatingadmissionpolicy authorize-cr-writes.observability.openshift.io \
+  && oc apply -f manifests/04-rhoai-config/coo-write-authorization.yaml
+```
+
+If the policy exists, the last two lines of the output are (on an older COO you get `NotFound` and nothing is applied):
+
+```text
+clusterrole.rbac.authorization.k8s.io/rhoai-coo-write-authorization created
+clusterrolebinding.rbac.authorization.k8s.io/rhoai-coo-write-authorization created
+```
+
+RHOAI can hit the policy before the grant lands, and AI Pipelines then keeps a `MonitoringReconcileFailed` condition. Nudge it so it reconciles again:
+
+```sh
+oc annotate aipipelines default-aipipelines reconcile-nudge="$(date +%s)" --overwrite
+oc get aipipelines default-aipipelines -o jsonpath='{.status.conditions[?(@.type=="MonitoringReady")].status}{"\n"}'
+# True
+```
+
 ## Step 4: Enable DSCI Monitoring
 
 Now that all three observability operators are installed, configure the DSCI monitoring section to trigger the operator's observability cascade (MonitoringStack, ThanosQuerier, Perses, tracing):

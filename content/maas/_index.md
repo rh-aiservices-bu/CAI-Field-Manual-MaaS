@@ -19,7 +19,7 @@ Guide to deploy Red Hat OpenShift AI 3.4 / 3.5 / 3.6 Models as a Service on Open
 Requires OpenShift 4.19+ with cluster-admin access.
 
 > [!NOTE]
-> **OpenShift 5:** MaaS runs on OpenShift 5.0, but two operators need a different catalog and channel than the manifests assume. See [Running MaaS on OpenShift 5]({{< relref "maas/openshift5" >}}).
+> **OpenShift 5:** MaaS runs on OpenShift 5.0 with RHOAI 3.6 only, RHOAI 3.4 and 3.5 are not supported there. RHCL needs a different channel than the manifests assume. See [Running MaaS on OpenShift 5]({{< relref "maas/openshift5" >}}).
 
 > [!NOTE]
 > **RHCL 1.5:** MaaS on RHOAI 3.5.2 was validated with RHCL 1.5.0 and the GA MCP Gateway on the same cluster. See [Running MaaS with RHCL 1.5]({{< relref "maas/rhcl-15" >}}) for the fixes it needs.
