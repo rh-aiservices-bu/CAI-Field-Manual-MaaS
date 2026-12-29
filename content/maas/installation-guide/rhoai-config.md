@@ -56,6 +56,15 @@ oc get validatingadmissionpolicy authorize-cr-writes.observability.openshift.io 
   && oc apply -f manifests/04-rhoai-config/coo-write-authorization.yaml
 ```
 
+If the policy exists, the last two lines of the output are:
+
+```text
+clusterrole.rbac.authorization.k8s.io/rhoai-coo-write-authorization created
+clusterrolebinding.rbac.authorization.k8s.io/rhoai-coo-write-authorization created
+```
+
+If it does not, you get `Error from server (NotFound)` and nothing is applied, which is fine. If you install COO later in [Phase 7: Observability]({{< relref "/maas/observability" >}}), run this check again there.
+
 Create the Data Science Cluster:
 
 {{< variant version 3.6 >}}

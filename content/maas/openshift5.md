@@ -44,6 +44,13 @@ What happens when you install Red Hat OpenShift AI MaaS on OpenShift 5, which bl
 >     maxPods: 500
 > EOF
 > ```
+>
+> After the reboot, check the node capacity:
+>
+> ```bash
+> oc get nodes -o jsonpath='{.items[0].status.capacity.pods}{"\n"}'
+> # 500
+> ```
 
 ## Outcome
 
@@ -62,13 +69,13 @@ Verified on the cluster above before changing anything:
 | Gateway API | `gateway.networking.k8s.io` v1 is the storage version. `v1beta1` is still served, and `ReferenceGrant` is still stored as `v1beta1`. The manifests in this repo use `v1` everywhere, so nothing had to change. |
 | `openshift-default` GatewayClass | Still backed by Istio. The controller name `openshift.io/gateway-controller/v1` is unchanged, `istiod-openshift-gateway` (Istio 1.30.5) runs in `openshift-ingress`, and the gateway pod is still an `istio-proxy` container. There is no Service Mesh operator CSV: the ingress operator manages Istio itself. |
 | Kuadrant policy attachment | Works. `AuthPolicy` and `RateLimitPolicy` produce the expected `kuadrant-auth-*`, `kuadrant-ratelimiting-*` and `kuadrant-*` EnvoyFilters in `openshift-ingress`. |
-| SecurityContextConstraints | The 27 default SCCs are present. Nothing in this guide needed an SCC change. |
+| SecurityContextConstraints | The default SCCs (`restricted-v2`, `restricted-v3`, `nonroot-v2`, `anyuid` and the rest) are present, and RHOAI 3.6 adds its own `openshift-ai-*` SCCs. Nothing in this guide needed an SCC change. |
 | Deprecated APIs | `oc get apirequestcounts` reports no in-use API with a `removedInRelease` set, so nothing this guide applies is on a removal path. |
 | Operator installs | RHOAI 3.6.0, Red Hat Connectivity Link 1.5.3, Leader Worker Set 1.0.1 and cert-manager 1.21.1 all reach `Succeeded`. |
 
 ## Issue 1: The RHCL Channel `stable` Does Not Exist {#issue-1}
 
-Tracked as [RHAI-151181](https://redhat.atlassian.net/browse/RHAI-151181). Worked around automatically, see below.
+Tracked as [RHAI-151181](https://redhat.atlassian.net/browse/RHAI-151181). First reported in [RHOAIENG-102811](https://redhat.atlassian.net/browse/RHOAIENG-102811), now [RHAI-135704](https://redhat.atlassian.net/browse/RHAI-135704). Worked around automatically, see below.
 
 ### Symptoms
 
@@ -135,7 +142,15 @@ On RHOAI 3.6, apply the manifest without `externalModels`:
 oc apply -f manifests/04-rhoai-config/odh-dashboard-config-36.yaml
 ```
 
-`setup-maas.sh` picks that manifest automatically on 3.6.
+Check that the flags are stored:
+
+```bash
+oc get odhdashboardconfig odh-dashboard-config -n redhat-ods-applications \
+  -o jsonpath='{.spec.dashboardConfig.modelAsService}{" "}{.spec.dashboardConfig.genAiStudio}{" "}{.spec.dashboardConfig.observabilityDashboard}{"\n"}'
+# true true true
+```
+
+`setup-maas.sh` picks that manifest automatically on 3.6, also when it re-runs Phase 4 on a cluster where MaaS is already enabled.
 
 ## Issue 3: The Cluster Observability Operator Blocks RHOAI Monitoring Objects {#issue-3}
 
@@ -158,7 +173,7 @@ COO 1.5.8 ships a `ValidatingAdmissionPolicy` named `authorize-cr-writes.observa
 The RHOAI 3.6.0 operator does not have that permission. KServe fails on its `PersesDashboard` and never applies its serving config, and AI Pipelines fails on its `ServiceMonitor`. OpenShift Virtualization's own `PersesDashboard` is denied the same way on this cluster, so this is not a RHOAI-only problem.
 
 ```bash
-oc get validatingadmissionpolicy authorize-cr-writes.observability.openshift.io \
+oc get validatingadmissionpolicybinding authorize-cr-writes.observability.openshift.io \
   -o jsonpath='{.spec.validationActions}{"\n"}'
 # ["Deny"]
 ```
@@ -171,13 +186,27 @@ Grant the virtual permissions to the RHOAI service accounts:
 oc apply -f manifests/04-rhoai-config/coo-write-authorization.yaml
 ```
 
-The manifest is a `ClusterRole` with `create`, `update` and `delete` on `authorization.observability.openshift.io`, bound to the service account groups of `redhat-ods-operator` and `redhat-ods-applications`. KServe reconciled within five minutes. AI Pipelines kept its old failed condition until it was nudged:
+The manifest is a `ClusterRole` with `create`, `update` and `delete` on `authorization.observability.openshift.io`, bound to the service account groups of `redhat-ods-operator` and `redhat-ods-applications`. The grant needs the policy's subresources too. The AI Pipelines ServiceMonitor selects another namespace and uses `bearerTokenFile`, so with only the plain `servicemonitors` permission it is still denied on `servicemonitors/crossnamespace`, then on `servicemonitors/bearertokenfile`. Several RHOAI controllers write these objects (`rhods-operator`, `kserve-module-controller-manager`, `maas-controller`), which is why the binding covers both namespaces. Check both objects exist:
+
+```bash
+oc get clusterrole,clusterrolebinding rhoai-coo-write-authorization -o name
+# clusterrole.rbac.authorization.k8s.io/rhoai-coo-write-authorization
+# clusterrolebinding.rbac.authorization.k8s.io/rhoai-coo-write-authorization
+```
+
+KServe reconciled within five minutes. AI Pipelines kept its old failed condition until it was nudged:
 
 ```bash
 oc annotate aipipelines default-aipipelines reconcile-nudge="$(date +%s)" --overwrite
 ```
 
-The DSC was `Ready=True` about 20 seconds later. `setup-maas.sh` applies the manifest in Phase 4 and Phase 7 whenever the policy exists, so a fresh install does not hit this.
+The DSC was `Ready=True` about 20 seconds later (`setup-maas.sh` does this nudge for you):
+
+```bash
+oc get datasciencecluster default-dsc \
+  -o jsonpath='{.status.conditions[?(@.type=="KserveReady")].status}{" "}{.status.conditions[?(@.type=="Ready")].status}{"\n"}'
+# True True
+``` `setup-maas.sh` applies the manifest in Phase 4 and Phase 7 whenever the policy exists, so a fresh install does not hit this.
 
 ## Issue 4: An Existing Kuadrant Instance in Another Namespace {#issue-4}
 

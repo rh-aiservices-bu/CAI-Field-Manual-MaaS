@@ -183,6 +183,20 @@ wait_for_crd() {
     return 1
 }
 
+# COO 1.5.8+ adds the admission policy authorize-cr-writes.observability.openshift.io.
+# It denies Perses and monitoring.rhobs writes unless the writer also has a
+# virtual permission RHOAI does not ship. Without it KServe never applies its
+# serving configs and AIPipelines never gets its ServiceMonitor. AIPipelines
+# keeps its failed condition after the grant, so nudge it once.
+grant_coo_write_authorization() {
+    oc get validatingadmissionpolicy authorize-cr-writes.observability.openshift.io &>/dev/null || return 0
+    log_warn "COO write-authorization policy found - granting it to the RHOAI service accounts"
+    run_cmd oc apply -f "$MANIFESTS_DIR/04-rhoai-config/coo-write-authorization.yaml"
+    if [ "$DRY_RUN" = false ] && oc get aipipelines default-aipipelines &>/dev/null; then
+        oc annotate aipipelines default-aipipelines reconcile-nudge="$(date +%s)" --overwrite >/dev/null 2>&1 || true
+    fi
+}
+
 # Not every cluster can see every package in redhat-operators. On OpenShift 5,
 # for example, rhods-operator is only published in a snapshot catalog and RHCL
 # ships channel stable-1.5 instead of stable, so the checked-in Subscriptions
@@ -461,7 +475,7 @@ if printf '%s\n' "3.6" "$RHOAI_MAJOR_MINOR" | sort -V | head -1 | grep -qx "3.6"
     IS_36_PLUS=true
 fi
 # Only RHOAI 3.6 is supported and tested on OpenShift 5
-OCP_MAJOR=$(oc get clusterversion version -o jsonpath='{.status.desired.version}' 2>/dev/null | cut -d. -f1)
+OCP_MAJOR=$(oc get clusterversion version -o jsonpath='{.status.desired.version}' 2>/dev/null | cut -d. -f1 || true)
 if [ "${OCP_MAJOR:-0}" -ge 5 ] 2>/dev/null && [ "$IS_36_PLUS" = false ]; then
     log_warn "RHOAI $RHOAI_MAJOR_MINOR is not supported on OpenShift 5, only 3.6 is. Use --rhoai-version 3.6"
 fi
@@ -1197,14 +1211,8 @@ if should_run 4; then
 
     refresh_rhoai_version
 
-    # COO 1.5.8+ gates Perses/ServiceMonitor writes behind virtual permissions
-    # RHOAI does not have. Without them KServe never applies its serving
-    # configs and AIPipelines never gets its ServiceMonitor.
-    # Runs before the skip check so resumed runs get it too.
-    if oc get validatingadmissionpolicy authorize-cr-writes.observability.openshift.io &>/dev/null; then
-        log_warn "COO write-authorization policy found - granting it to the RHOAI service accounts"
-        run_cmd oc apply -f "$MANIFESTS_DIR/04-rhoai-config/coo-write-authorization.yaml"
-    fi
+    # Runs before the skip check so resumed runs get it too
+    grant_coo_write_authorization
 
     if [ "$HAS_MAAS_MANAGED" = true ] && \
        { [ "$IS_35_PLUS" = false ] || [ "$MAAS_STATE_35" = "Managed" ]; }; then
@@ -1243,28 +1251,30 @@ if should_run 4; then
         log_step "Applying HardwareProfile..."
         wait_for_crd "hardwareprofiles.infrastructure.opendatahub.io" 300
         run_cmd oc apply -f "$MANIFESTS_DIR/04-rhoai-config/hardwareprofile.yaml"
-
-        log_step "Applying OdhDashboardConfig..."
-        wait_for_crd "odhdashboardconfigs.opendatahub.io" 300
-        # 3.6 rejects the whole object if it sets the deprecated externalModels
-        # flag and the operator created the CR first (RHAI-151180)
-        DASHBOARD_CFG="$MANIFESTS_DIR/04-rhoai-config/odh-dashboard-config.yaml"
-        if [ "$IS_36_PLUS" = true ]; then
-            DASHBOARD_CFG="$MANIFESTS_DIR/04-rhoai-config/odh-dashboard-config-36.yaml"
-        fi
-        run_cmd oc apply -f "$DASHBOARD_CFG"
-        if [ "$DRY_RUN" = false ]; then
-            for _attempt in 1 2 3; do
-                sleep 10
-                MAAS_FLAG=$(oc get odhdashboardconfig odh-dashboard-config -n "$NAMESPACE" \
-                    -o jsonpath='{.spec.dashboardConfig.modelAsService}' 2>/dev/null || echo "")
-                if [ "$MAAS_FLAG" = "true" ]; then break; fi
-                log_warn "Dashboard config flags overridden by operator — re-applying (attempt $_attempt)..."
-                oc apply -f "$DASHBOARD_CFG" 2>/dev/null || true
-            done
-        fi
-        log_info "Dashboard config applied"
     fi
+
+    # Runs on every pass, also when the DSC skip above was taken, so a re-run
+    # repairs a dashboard config that an earlier run failed to apply.
+    log_step "Applying OdhDashboardConfig..."
+    wait_for_crd "odhdashboardconfigs.opendatahub.io" 300
+    # 3.6 rejects the whole object if it sets the deprecated externalModels
+    # flag and the operator created the CR first (RHAI-151180)
+    DASHBOARD_CFG="$MANIFESTS_DIR/04-rhoai-config/odh-dashboard-config.yaml"
+    if [ "$IS_36_PLUS" = true ]; then
+        DASHBOARD_CFG="$MANIFESTS_DIR/04-rhoai-config/odh-dashboard-config-36.yaml"
+    fi
+    run_cmd oc apply -f "$DASHBOARD_CFG"
+    if [ "$DRY_RUN" = false ]; then
+        for _attempt in 1 2 3; do
+            sleep 10
+            MAAS_FLAG=$(oc get odhdashboardconfig odh-dashboard-config -n "$NAMESPACE" \
+                -o jsonpath='{.spec.dashboardConfig.modelAsService}' 2>/dev/null || echo "")
+            if [ "$MAAS_FLAG" = "true" ]; then break; fi
+            log_warn "Dashboard config flags overridden by operator — re-applying (attempt $_attempt)..."
+            oc apply -f "$DASHBOARD_CFG" 2>/dev/null || true
+        done
+    fi
+    log_info "Dashboard config applied"
 
     # Wait for maas-api (probes both namespaces - 3.5+ uses redhat-ai-gateway-infra)
     log_step "Waiting for maas-api deployment"
@@ -1643,10 +1653,7 @@ if should_run 7 && { [ "$WITH_OBSERVABILITY" = true ] || [ "$WITH_REDIS" = true 
         if [ "${COO_PHASE:-}" = "Succeeded" ]; then
             log_info "COO CSV: Succeeded"
             # Same gate as Phase 4, for clusters that only get COO here
-            if oc get validatingadmissionpolicy authorize-cr-writes.observability.openshift.io &>/dev/null; then
-                log_warn "COO write-authorization policy found - granting it to the RHOAI service accounts"
-                run_cmd oc apply -f "$MANIFESTS_DIR/04-rhoai-config/coo-write-authorization.yaml"
-            fi
+            grant_coo_write_authorization
         else
             log_warn "COO CSV not Succeeded after ${TIMEOUT}s"
         fi
